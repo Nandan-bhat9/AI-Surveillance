@@ -1,5 +1,4 @@
 import cv2
-from datetime import datetime
 
 import config
 
@@ -9,6 +8,7 @@ from database.db import DatabaseManager
 from renderer.renderer import Renderer
 from storage.snapshot_manager import SnapshotManager
 from utils.fps import FPSCounter
+from event_manager.event_manager import EventManager
 
 
 def main():
@@ -30,9 +30,12 @@ def main():
 
     snapshot_manager = SnapshotManager()
 
-    fps_counter = FPSCounter()
+    event_manager = EventManager(
+        database,
+        snapshot_manager
+    )
 
-    last_saved = None
+    fps_counter = FPSCounter()
 
     while True:
 
@@ -45,26 +48,13 @@ def main():
 
         fps = fps_counter.update()
 
+        # Draw detections
         for detection in detections:
 
-            renderer.draw_detection(frame, detection)
-
-            image_path = ""
-
-            if detection.confidence >= config.CONFIDENCE_THRESHOLD:
-
-                current = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-                if current != last_saved:
-
-                    image_path = snapshot_manager.save(frame)
-
-                    last_saved = current
-
-                    database.add_detection(
-                        detection,
-                        image_path
-                    )
+            renderer.draw_detection(
+                frame,
+                detection
+            )
 
             print(
                 f"{detection.class_name:<15}"
@@ -72,10 +62,15 @@ def main():
                 f"{detection.inference_time:.1f} ms"
             )
 
+        # Process events (database + snapshot)
+        event_manager.process(
+            frame,
+            detections
+        )
+
+        # Draw UI
         renderer.draw_fps(frame, fps)
-
         renderer.draw_device(frame)
-
         renderer.draw_camera_name(frame, "Camera 1")
 
         renderer.show(frame)
@@ -84,9 +79,7 @@ def main():
             break
 
     database.close()
-
     camera.release()
-
     cv2.destroyAllWindows()
 
 
