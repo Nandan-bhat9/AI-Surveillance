@@ -1,5 +1,4 @@
 import cv2
-import os
 from datetime import datetime
 
 import config
@@ -7,62 +6,29 @@ import config
 from camera.stream import CameraStream
 from detection.weapon_detector import WeaponDetector
 from database.db import DatabaseManager
+from renderer.renderer import Renderer
+from storage.snapshot_manager import SnapshotManager
 from utils.fps import FPSCounter
-
-
-def draw_detection(frame, detection):
-
-    x1, y1, x2, y2 = detection.bbox
-
-    cv2.rectangle(
-        frame,
-        (x1, y1),
-        (x2, y2),
-        config.BOX_COLOR,
-        config.BOX_THICKNESS
-    )
-
-    label = f"{detection.class_name} {detection.confidence:.2f}"
-
-    cv2.putText(
-        frame,
-        label,
-        (x1, y1 - 10),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        config.FONT_SCALE,
-        config.TEXT_COLOR,
-        config.FONT_THICKNESS
-    )
-
-
-def save_snapshot(frame):
-
-    filename = datetime.now().strftime("%Y%m%d_%H%M%S.jpg")
-
-    path = os.path.join(
-        config.SNAPSHOT_FOLDER,
-        filename
-    )
-
-    cv2.imwrite(path, frame)
-
-    return path
 
 
 def main():
 
-    print("=" * 50)
+    print("=" * 60)
     print("AI SURVEILLANCE PLATFORM")
-    print("=" * 50)
+    print("=" * 60)
 
-    print(f"Device : {config.DEVICE}")
+    print(f"Device : {config.DEVICE.upper()}")
     print(f"Model  : {config.MODEL_PATH}")
 
     camera = CameraStream(config.VIDEO_SOURCE)
 
     detector = WeaponDetector()
 
+    renderer = Renderer()
+
     database = DatabaseManager()
+
+    snapshot_manager = SnapshotManager()
 
     fps_counter = FPSCounter()
 
@@ -81,7 +47,7 @@ def main():
 
         for detection in detections:
 
-            draw_detection(frame, detection)
+            renderer.draw_detection(frame, detection)
 
             image_path = ""
 
@@ -91,7 +57,7 @@ def main():
 
                 if current != last_saved:
 
-                    image_path = save_snapshot(frame)
+                    image_path = snapshot_manager.save(frame)
 
                     last_saved = current
 
@@ -101,29 +67,20 @@ def main():
                     )
 
             print(
-                f"{detection.class_name} | "
-                f"{detection.confidence:.2f} | "
+                f"{detection.class_name:<15}"
+                f"{detection.confidence:.2f}   "
                 f"{detection.inference_time:.1f} ms"
             )
 
-        cv2.putText(
-            frame,
-            f"FPS : {fps}",
-            (20, 35),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.8,
-            (0, 255, 255),
-            2
-        )
+        renderer.draw_fps(frame, fps)
 
-        cv2.imshow(
-            config.WINDOW_NAME,
-            frame
-        )
+        renderer.draw_device(frame)
 
-        key = cv2.waitKey(1)
+        renderer.draw_camera_name(frame, "Camera 1")
 
-        if key == ord("q"):
+        renderer.show(frame)
+
+        if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 
     database.close()
