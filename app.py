@@ -3,13 +3,13 @@ import cv2
 import config
 
 from camera.stream import CameraStream
-from detection.weapon_detector import WeaponDetector
+from detection.detection_manager import DetectionManager
 from database.db import DatabaseManager
 from renderer.renderer import Renderer
 from storage.snapshot_manager import SnapshotManager
 from utils.fps import FPSCounter
 from event_manager.event_manager import EventManager
-
+from threat_engine.engine import ThreatEngine
 
 def main():
 
@@ -22,7 +22,7 @@ def main():
 
     camera = CameraStream(config.VIDEO_SOURCE)
 
-    detector = WeaponDetector()
+    detection_manager = DetectionManager()
 
     renderer = Renderer()
 
@@ -34,6 +34,7 @@ def main():
         database,
         snapshot_manager
     )
+    threat_engine = ThreatEngine()
 
     fps_counter = FPSCounter()
 
@@ -44,7 +45,9 @@ def main():
         if frame is None:
             continue
 
-        detections = detector.detect(frame)
+        detections = detection_manager.detect(frame)
+
+        threat = threat_engine.evaluate(detections)
 
         fps = fps_counter.update()
 
@@ -72,6 +75,7 @@ def main():
         renderer.draw_fps(frame, fps)
         renderer.draw_device(frame)
         renderer.draw_camera_name(frame, "Camera 1")
+        renderer.draw_threat(frame,threat)
 
         renderer.show(frame)
 

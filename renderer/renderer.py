@@ -75,6 +75,43 @@ class Renderer:
             2
         )
 
+    def draw_threat(self, frame, threat):
+
+        if threat is None:
+            return
+
+        if threat.level == "CRITICAL":
+            color = (0, 0, 255)
+
+        elif threat.level == "HIGH":
+            color = (0, 140, 255)
+
+        elif threat.level == "MEDIUM":
+            color = (0, 255, 255)
+
+        else:
+            color = (0, 255, 0)
+
+        cv2.putText(
+            frame,
+            f"Threat : {threat.level}",
+            (20, 140),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.8,
+            color,
+            2
+        )
+
+        cv2.putText(
+            frame,
+            threat.reason,
+            (20, 170),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.6,
+            color,
+            2
+        )
+
     def show(self, frame):
 
         cv2.imshow(
