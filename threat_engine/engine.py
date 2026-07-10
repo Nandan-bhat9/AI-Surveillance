@@ -31,9 +31,21 @@ class ThreatEngine:
                 level="CRITICAL",
                 score=100,
                 reason="Heavy weapon detected"
-            ),
+    ),
 
-        }
+    "fire": Threat(
+        level="CRITICAL",
+        score=100,
+        reason="Fire detected"
+    ),
+
+    "smoke": Threat(
+        level="HIGH",
+        score=80,
+        reason="Smoke detected"
+    )
+
+}
 
     def evaluate(self, detections):
 

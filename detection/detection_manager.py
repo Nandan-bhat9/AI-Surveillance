@@ -5,18 +5,20 @@ Runs every detector and combines the results.
 """
 
 from detection.weapon_detector import WeaponDetector
+from detection.fire_detector import FireDetector
 
 
 class DetectionManager:
 
     def __init__(self):
 
-        self.detectors = []
+        self.detectors = [
 
-        # Register detectors here
-        self.detectors.append(
-            WeaponDetector()
-        )
+            WeaponDetector(),
+
+            FireDetector()
+
+        ]
 
     def detect(self, frame):
 
@@ -24,9 +26,9 @@ class DetectionManager:
 
         for detector in self.detectors:
 
-            result = detector.detect(frame)
-
-            detections.extend(result)
+            detections.extend(
+                detector.detect(frame)
+            )
 
         return detections
 
