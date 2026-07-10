@@ -66,3 +66,65 @@ class DatabaseService:
         conn.close()
 
         return [dict(row) for row in rows]
+
+    def get_latest_detection(self):
+
+        conn = self.get_connection()
+
+        conn.row_factory = sqlite3.Row
+
+        cursor = conn.cursor()
+
+        cursor.execute("""
+
+            SELECT *
+
+            FROM detections
+
+            ORDER BY id DESC
+
+            LIMIT 1
+
+        """)
+
+        row = cursor.fetchone()
+
+        conn.close()
+
+        if row is None:
+
+            return None
+
+        return dict(row)
+
+
+    def get_snapshots(self, limit=20):
+
+        conn = self.get_connection()
+
+        conn.row_factory = sqlite3.Row
+
+        cursor = conn.cursor()
+
+        cursor.execute("""
+
+            SELECT
+                id,
+                timestamp,
+                class_name,
+                confidence,
+                image_path
+
+            FROM detections
+
+            ORDER BY id DESC
+
+            LIMIT ?
+
+        """, (limit,))
+
+        rows = cursor.fetchall()
+
+        conn.close()
+
+        return [dict(row) for row in rows]

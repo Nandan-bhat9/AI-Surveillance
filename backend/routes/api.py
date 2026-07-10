@@ -75,3 +75,73 @@ def statistics():
             stats["low"] += 1
 
     return jsonify(stats)
+
+@api.route("/latest-threat")
+def latest_threat():
+
+    detection = database.get_latest_detection()
+
+    if detection is None:
+
+        return jsonify({
+            "status": "No Threat"
+        })
+
+    level = "LOW"
+
+    if detection["class_name"] in [
+        "Handgun",
+        "heavy-weapon",
+        "fire"
+    ]:
+        level = "CRITICAL"
+
+    elif detection["class_name"] == "smoke":
+        level = "HIGH"
+
+    return jsonify({
+
+        "level": level,
+
+        "object": detection["class_name"],
+
+        "confidence": round(
+            detection["confidence"] * 100,
+            2
+        ),
+
+        "camera": "Camera 1",
+
+        "timestamp": detection["timestamp"],
+
+        "snapshot": detection["image_path"]
+
+    })
+
+
+@api.route("/snapshots")
+def snapshots():
+
+    snapshots = database.get_snapshots(limit=20)
+
+    return jsonify(snapshots)
+
+@api.route("/cameras")
+def cameras():
+
+    return jsonify([
+
+        {
+
+            "id": 1,
+
+            "name": "Camera 1",
+
+            "type": "Webcam",
+
+            "status": "Online"
+
+        }
+
+    ])
+

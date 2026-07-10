@@ -4,7 +4,6 @@ SQLite Database Manager
 
 import sqlite3
 from datetime import datetime
-import os
 import config
 
 
@@ -88,6 +87,47 @@ class DatabaseManager:
         ))
 
         self.connection.commit()
+
+    def get_latest_detection(self):
+
+        self.cursor.execute("""
+            SELECT *
+            FROM detections
+            ORDER BY id DESC
+            LIMIT 1
+        """)
+
+        row = self.cursor.fetchone()
+
+        if row is None:
+            return None
+
+        columns = [column[0] for column in self.cursor.description]
+
+        return dict(zip(columns, row))
+
+    def get_snapshots(self, limit=20):
+
+        self.cursor.execute("""
+            SELECT
+                id,
+                timestamp,
+                class_name,
+                confidence,
+                image_path
+            FROM detections
+            ORDER BY id DESC
+            LIMIT ?
+        """, (limit,))
+
+        rows = self.cursor.fetchall()
+
+        columns = [column[0] for column in self.cursor.description]
+
+        return [
+            dict(zip(columns, row))
+            for row in rows
+        ]
 
     def close(self):
 
