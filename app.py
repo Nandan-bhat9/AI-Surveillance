@@ -10,15 +10,16 @@ from storage.snapshot_manager import SnapshotManager
 from utils.fps import FPSCounter
 from event_manager.event_manager import EventManager
 from threat_engine.engine import ThreatEngine
+from utils.logger import logger
 
 def main():
 
-    print("=" * 60)
-    print("AI SURVEILLANCE PLATFORM")
-    print("=" * 60)
+    logger.info("=" * 60)
+    logger.info("AI SURVEILLANCE PLATFORM")
+    logger.info("=" * 60)
 
-    print(f"Device : {config.DEVICE.upper()}")
-    print(f"Model  : {config.MODEL_PATH}")
+    logger.info(f"Device : {config.DEVICE.upper()}")
+    logger.info(f"Model  : {config.MODEL_PATH}")
 
     camera = CameraStream(config.VIDEO_SOURCE)
 
@@ -34,15 +35,27 @@ def main():
         database,
         snapshot_manager
     )
+
     threat_engine = ThreatEngine()
 
     fps_counter = FPSCounter()
 
     while True:
 
-        frame = camera.read()
+        try:
+
+            frame = camera.read()
+
+        except Exception as e:
+
+            logger.exception(f"Camera read failed: {e}")
+
+            continue
 
         if frame is None:
+
+            logger.warning("No frame received from camera.")
+
             continue
 
         detections = detection_manager.detect(frame)
@@ -59,11 +72,10 @@ def main():
                 detection
             )
 
-            print(
-                f"{detection.class_name:<15}"
-                f"{detection.confidence:.2f}   "
-                f"{detection.inference_time:.1f} ms"
-            )
+            logger.info(
+                f"{detection.class_name} | "
+                f"{detection.confidence:.2f} | "
+                f"{detection.inference_time:.1f} ms")
 
         # Process events (database + snapshot)
         event_manager.process(

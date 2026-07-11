@@ -25,67 +25,99 @@ class DatabaseManager:
     def create_table(self):
 
         self.cursor.execute("""
-        CREATE TABLE IF NOT EXISTS detections(
+            CREATE TABLE IF NOT EXISTS detections(
 
             id INTEGER PRIMARY KEY AUTOINCREMENT,
 
             timestamp TEXT,
 
+            camera_name TEXT,               
+
+            detector_name TEXT,
+
+            threat_level TEXT,
+
             class_name TEXT,
 
             confidence REAL,
+
+            processing_time_ms REAL,
 
             x1 INTEGER,
             y1 INTEGER,
             x2 INTEGER,
             y2 INTEGER,
-
-            image_path TEXT
-        )
-        """)
+            image_path TEXT)""")
 
         self.connection.commit()
 
-    def add_detection(self, detection, image_path):
+    def add_detection(self,
+
+    detection,
+
+    image_path,
+
+    camera_name="Camera 1",
+
+    detector_name="Weapon Detector",
+
+    threat_level="LOW"
+
+):
 
         self.cursor.execute("""
 
-        INSERT INTO detections(
+INSERT INTO detections(
 
-            timestamp,
+    timestamp,
 
-            class_name,
+    camera_name,
 
-            confidence,
+    detector_name,
 
-            x1,
-            y1,
-            x2,
-            y2,
+    threat_level,
 
-            image_path
+    class_name,
 
-        )
+    confidence,
 
-        VALUES(?,?,?,?,?,?,?,?)
+    processing_time_ms,
 
-        """, (
+    x1,
+    y1,
+    x2,
+    y2,
 
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    image_path
 
-            detection.class_name,
+)
 
-            detection.confidence,
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
 
-            detection.x1,
-            detection.y1,
-            detection.x2,
-            detection.y2,
+""", (
 
-            image_path
+    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
 
-        ))
+    camera_name,
 
+    detector_name,
+
+    threat_level,
+
+    detection.class_name,
+
+    detection.confidence,
+
+    detection.inference_time,
+
+    detection.x1,
+    detection.y1,
+    detection.x2,
+    detection.y2,
+
+    image_path
+
+))
         self.connection.commit()
 
     def get_latest_detection(self):
