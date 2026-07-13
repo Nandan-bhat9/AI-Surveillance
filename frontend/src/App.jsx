@@ -10,6 +10,7 @@ import Cameras   from './pages/Cameras';
 import Events    from './pages/Events';
 import Analytics from './pages/Analytics';
 import Settings  from './pages/Settings';
+import Snapshots from './pages/Snapshots';
 
 // Stable layout wrapper — state lives here so it survives route changes
 function AppShell({ children }) {
@@ -23,7 +24,7 @@ function AppShell({ children }) {
         initial={false}
         animate={{ marginLeft: collapsed ? 64 : 240 }}
         transition={{ duration: 0.3, ease: 'easeInOut' }}
-        className="flex-1 mt-16 p-6 overflow-y-auto"
+        className="flex-1 mt-16 p-6 overflow-y-auto relative"
         style={{ height: 'calc(100vh - 64px)' }}
       >
         {children}
@@ -53,6 +54,10 @@ function Router() {
 
       <Route path="/events">
         <AppShell><Events /></AppShell>
+      </Route>
+
+      <Route path="/snapshots">
+        <AppShell><Snapshots /></AppShell>
       </Route>
 
       <Route path="/settings">

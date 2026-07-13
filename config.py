@@ -49,7 +49,7 @@ SHOW_FPS = True
 # DATABASE
 # ==========================
 
-DATABASE_NAME = "events.db"
+DATABASE_NAME = os.path.join(BASE_DIR, "events.db")
 
 # ==========================
 # COLORS

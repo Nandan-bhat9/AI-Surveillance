@@ -10,14 +10,16 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldAlert,
+  Image,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
-  { name: 'Dashboard',    path: '/dashboard', icon: LayoutDashboard },
-  { name: 'Live Cameras', path: '/cameras',   icon: Camera },
-  { name: 'Analytics',    path: '/analytics', icon: BarChart3 },
-  { name: 'Events',       path: '/events',    icon: Activity },
-  { name: 'Settings',     path: '/settings',  icon: Settings },
+  { name: 'Dashboard',    path: '/dashboard',  icon: LayoutDashboard },
+  { name: 'Live Cameras', path: '/cameras',    icon: Camera },
+  { name: 'Analytics',    path: '/analytics',  icon: BarChart3 },
+  { name: 'Events',       path: '/events',     icon: Activity },
+  { name: 'Snapshots',    path: '/snapshots',  icon: Image },
+  { name: 'Settings',     path: '/settings',   icon: Settings },
 ];
 
 export default function Sidebar({ collapsed, setCollapsed }) {
@@ -38,7 +40,7 @@ export default function Sidebar({ collapsed, setCollapsed }) {
           transition={{ duration: 0.2 }}
           className="font-bold text-base tracking-[0.2em] text-sidebar-foreground ml-3 whitespace-nowrap overflow-hidden"
         >
-          SENTINEL
+          KAVACH
         </motion.span>
       </div>
 

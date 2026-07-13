@@ -1,23 +1,42 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Camera } from 'lucide-react';
+import { useLocation } from 'wouter';
+import { Camera, RefreshCw, AlertCircle } from 'lucide-react';
 import CameraCard from '../components/CameraCard';
 import ThreatBadge from '../components/ThreatBadge';
 import {
-    getStatus,
-    getEvents,
-    getStatistics,
-    getLatestThreat,
-    getCameras
-} from "../api/api";
+  getEvents,
+  getLatestThreat,
+  getCameras,
+} from '../api/api';
 
 const CIRCUMFERENCE = 2 * Math.PI * 52;
+const POLL_INTERVAL_MS = 2000;
+
+// Severity → score (0-100). Drives how filled the ring appears.
+const SEVERITY_SCORE = {
+  critical: 100,
+  high: 75,
+  medium: 45,
+  low: 20,
+  safe: 0,
+};
+
+// Severity → ring stroke color
+const SEVERITY_RING_COLOR = {
+  critical: 'hsl(356 89% 47%)',   // red
+  high:     'hsl(25 95% 53%)',    // orange
+  medium:   'hsl(45 96% 51%)',    // yellow
+  low:      'hsl(145 80% 42%)',   // green
+  safe:     'hsl(145 80% 42%)',   // green
+};
 
 const THREAT_COLOR = {
   critical: 'text-red-400',
   high:     'text-orange-400',
   medium:   'text-yellow-400',
   safe:     'text-green-400',
+  low:      'text-green-400',
 };
 
 const STATUS_DOT = {
@@ -27,79 +46,115 @@ const STATUS_DOT = {
 };
 
 export default function Dashboard() {
-  const [score, setScore] = useState(0);
   const [cameras, setCameras] = useState([]);
   const [events, setEvents] = useState([]);
-  const [statistics, setStatistics] = useState({});
   const [latestThreat, setLatestThreat] = useState(null);
-  const offset = CIRCUMFERENCE - (score / 100) * CIRCUMFERENCE;
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [, navigate] = useLocation();
 
-  // Derive threat level from latest threat API response
-  const derivedThreatLevel = latestThreat && latestThreat.level
-    ? latestThreat.level.toLowerCase()
-    : 'safe';
+  const derivedThreatLevel = useMemo(() => {
+    if (!latestThreat || !latestThreat.rawTimestamp) return 'safe';
+    const threatTime = new Date(latestThreat.rawTimestamp.replace(" ", "T")).getTime();
+    const diff = Math.abs(Date.now() - threatTime) / 1000;
+    // Only mark as active threat if detected within the last 10 seconds
+    if (diff <= 10) {
+      return latestThreat.level ?? 'safe';
+    }
+    return 'safe';
+  }, [latestThreat]);
 
-  // Build active threats from high/critical events
-  const activeThreats = events
-    .filter(evt => evt.severity === 'critical' || evt.severity === 'high')
-    .slice(0, 3)
-    .map(evt => ({
-      id: evt.id,
-      type: evt.threat,
-      camera: evt.camera,
-      time: evt.time,
-      threatLevel: evt.severity,
-      confidence: evt.confidence || 0,
-    }));
+  // Score represents severity level (not raw confidence):
+  // SAFE=0, LOW=20, MEDIUM=45, HIGH=75, CRITICAL=100
+  const score = useMemo(() => SEVERITY_SCORE[derivedThreatLevel] ?? 0, [derivedThreatLevel]);
 
-  useEffect(() => {
+  const offset = useMemo(() => CIRCUMFERENCE - (score / 100) * CIRCUMFERENCE, [score]);
 
-    async function loadDashboard() {
+  // Ring color changes with severity
+  const ringColor = useMemo(() => SEVERITY_RING_COLOR[derivedThreatLevel] ?? SEVERITY_RING_COLOR.safe, [derivedThreatLevel]);
 
-        try {
+  // Active threats: merge latestThreat + high/critical events
+  // Only displays threats that occurred within the last 10 seconds.
+  const activeThreats = useMemo(() => {
+    const nowMs = Date.now();
 
-            const [
-                camerasData,
-                eventsData,
-                statsData,
-                threatData,
-                statusData
-            ] = await Promise.all([
+    const activeEvents = events
+      .filter(evt => {
+        if (!evt.rawTimestamp) return false;
+        const evtTime = new Date(evt.rawTimestamp.replace(" ", "T")).getTime();
+        const diff = Math.abs(nowMs - evtTime) / 1000;
+        return diff <= 10 && (evt.severity === 'critical' || evt.severity === 'high');
+      })
+      .slice(0, 3)
+      .map(evt => ({
+        id: evt.id,
+        type: evt.threat,
+        camera: evt.camera,
+        time: evt.time,
+        threatLevel: evt.severity,
+        confidence: evt.confidence ?? 0,
+      }));
 
-                getCameras(),
-                getEvents(),
-                getStatistics(),
-                getLatestThreat(),
-                getStatus()
+    // If the latestThreat is critical or high, and is active (<= 10s old), and not already in activeEvents
+    if (latestThreat && latestThreat.rawTimestamp) {
+      const threatTime = new Date(latestThreat.rawTimestamp.replace(" ", "T")).getTime();
+      const diff = Math.abs(nowMs - threatTime) / 1000;
+      const isActive = diff <= 10 && (latestThreat.level === 'critical' || latestThreat.level === 'high');
 
-            ]);
-
-            setCameras(camerasData);
-
-            setEvents(eventsData);
-
-            setStatistics(statsData);
-
-            setLatestThreat(threatData);
-
-            // Threat score: use latest threat confidence, or 0 if no active threat
-            if (threatData && threatData.confidence) {
-              setScore(Math.round(threatData.confidence));
-            } else {
-              setScore(0);
-            }
-
-        } catch (error) {
-
-            console.error("Dashboard API Error:", error);
-
-        }
-
+      if (isActive && !activeEvents.find(t => String(t.time) === String(latestThreat.timestamp))) {
+        activeEvents.unshift({
+          id: 'latest',
+          type: latestThreat.object,
+          camera: latestThreat.camera,
+          time: latestThreat.timestamp,
+          threatLevel: latestThreat.level,
+          confidence: latestThreat.confidence ?? 0,
+        });
+      }
     }
 
-    loadDashboard();
+    return activeEvents.slice(0, 3);
+  }, [events, latestThreat]);
 
-}, []);
+  const loadDashboard = useCallback(async () => {
+    try {
+      const [camerasData, eventsData, threatData] = await Promise.all([
+        getCameras(),
+        getEvents(),
+        getLatestThreat(),
+      ]);
+
+      setCameras(camerasData);
+      setEvents(eventsData);
+      setLatestThreat(threatData);
+      setError(null);
+
+      // Mark initial load done
+      setLoading(false);
+    } catch (err) {
+      setError('Failed to connect to backend. Retrying…');
+      setLoading(false);
+    }
+  }, []);
+
+  // Initial load + polling every 2 seconds
+  useEffect(() => {
+    loadDashboard();
+    const id = setInterval(loadDashboard, POLL_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [loadDashboard, retryCount]);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setRetryCount(c => c + 1);
+  }, []);
+
+  // --- Camera status counts (memoised) ---
+  const onlineCount = useMemo(() => cameras.filter(c => c.status === 'online').length, [cameras]);
+  const warningCount = useMemo(() => cameras.filter(c => c.status === 'warning').length, [cameras]);
+  const offlineCount = useMemo(() => cameras.filter(c => c.status === 'offline').length, [cameras]);
 
   return (
     <motion.div
@@ -107,6 +162,31 @@ export default function Dashboard() {
       animate={{ opacity: 1, y: 0 }}
       className="flex h-full gap-6"
     >
+      {/* Error banner */}
+      {error && (
+        <div className="fixed top-20 right-6 z-50 flex items-center gap-3 bg-red-950/90 border border-red-500/50 text-red-300 px-4 py-3 rounded-xl text-sm font-mono shadow-lg">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
+          <button
+            onClick={handleRetry}
+            className="ml-2 flex items-center gap-1 text-red-200 hover:text-white transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Loading skeleton overlay on first load */}
+      {loading && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/60 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-3 text-muted-foreground">
+            <RefreshCw className="w-8 h-8 animate-spin text-primary" />
+            <span className="font-mono text-xs uppercase tracking-widest">Loading surveillance data…</span>
+          </div>
+        </div>
+      )}
+
       {/* LEFT — Camera grid + timeline (70%) */}
       <div className="flex-[7] flex flex-col gap-6 min-w-0">
         {/* Header */}
@@ -115,15 +195,15 @@ export default function Dashboard() {
           <div className="flex gap-4 text-xs font-mono">
             <span className="flex items-center gap-1.5">
               <div className="w-2 h-2 rounded-full bg-green-500" />
-              Online ({cameras.filter(c => c.status === 'online').length})
+              Online ({onlineCount})
             </span>
             <span className="flex items-center gap-1.5">
               <div className="w-2 h-2 rounded-full bg-yellow-400" />
-              Warning ({cameras.filter(c => c.status === 'warning').length})
+              Warning ({warningCount})
             </span>
             <span className="flex items-center gap-1.5">
               <div className="w-2 h-2 rounded-full bg-red-500" />
-              Offline ({cameras.filter(c => c.status === 'offline').length})
+              Offline ({offlineCount})
             </span>
           </div>
         </div>
@@ -133,6 +213,11 @@ export default function Dashboard() {
           {cameras.slice(0, 6).map(cam => (
             <CameraCard key={cam.id} camera={cam} />
           ))}
+          {cameras.length === 0 && !loading && (
+            <div className="col-span-3 flex items-center justify-center h-40 text-muted-foreground font-mono text-xs uppercase tracking-widest">
+              No cameras available
+            </div>
+          )}
         </div>
 
         {/* Timeline */}
@@ -182,7 +267,13 @@ export default function Dashboard() {
 
         {/* Threat Score */}
         <div className="bg-card border border-border rounded-xl p-6 flex flex-col items-center justify-center relative overflow-hidden shrink-0">
-          <div className="absolute inset-0 bg-gradient-to-b from-red-950/20 to-transparent pointer-events-none" />
+          {/* Background glow adapts to severity */}
+          <div className={`absolute inset-0 pointer-events-none ${
+            derivedThreatLevel === 'critical' ? 'bg-gradient-to-b from-red-950/30 to-transparent' :
+            derivedThreatLevel === 'high'     ? 'bg-gradient-to-b from-orange-950/25 to-transparent' :
+            derivedThreatLevel === 'medium'   ? 'bg-gradient-to-b from-yellow-950/20 to-transparent' :
+                                                'bg-gradient-to-b from-green-950/10 to-transparent'
+          }`} />
           <h3 className="text-[11px] font-mono tracking-widest text-muted-foreground uppercase mb-5 z-10">
             System Threat Level
           </h3>
@@ -191,21 +282,25 @@ export default function Dashboard() {
               <circle cx="64" cy="64" r="52" className="stroke-muted/30" strokeWidth="8" fill="none" />
               <motion.circle
                 cx="64" cy="64" r="52"
-                stroke="hsl(356 89% 47%)"
+                stroke={ringColor}
                 strokeWidth="8"
                 fill="none"
                 strokeLinecap="round"
                 strokeDasharray={CIRCUMFERENCE}
-                initial={{ strokeDashoffset: CIRCUMFERENCE }}
-                animate={{ strokeDashoffset: offset }}
-                transition={{ duration: 1.5, ease: 'easeOut' }}
+                animate={{ strokeDashoffset: offset, stroke: ringColor }}
+                transition={{ duration: 1.2, ease: 'easeOut' }}
               />
             </svg>
             <div className="flex flex-col items-center">
-              <span className="text-4xl font-bold font-mono text-foreground">{score}</span>
-              <span className={`text-[11px] uppercase tracking-wider font-bold ${THREAT_COLOR[derivedThreatLevel] ?? 'text-muted-foreground'}`}>
-                {derivedThreatLevel}
+              {/* Show severity word, not a raw number */}
+              <span className={`text-2xl font-bold font-mono uppercase tracking-widest ${THREAT_COLOR[derivedThreatLevel] ?? 'text-muted-foreground'}`}>
+                {derivedThreatLevel === 'safe' ? 'SAFE' : derivedThreatLevel.toUpperCase()}
               </span>
+              {latestThreat && (
+                <span className="text-[10px] font-mono text-muted-foreground mt-1">
+                  CONF: {latestThreat.confidence}%
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -247,17 +342,18 @@ export default function Dashboard() {
         <div className="bg-card border border-border rounded-xl flex flex-col flex-1 overflow-hidden">
           <div className="p-3 border-b border-border bg-muted/20 flex justify-between items-center shrink-0">
             <h3 className="text-[11px] font-mono tracking-widest uppercase text-foreground">Recent Events</h3>
-            <span className="text-[11px] text-muted-foreground cursor-pointer hover:text-primary transition-colors">
+            <button
+              onClick={() => navigate('/events')}
+              className="text-[11px] text-muted-foreground cursor-pointer hover:text-primary transition-colors bg-transparent border-none"
+            >
               View All
-            </span>
+            </button>
           </div>
           <div className="flex-1 overflow-y-auto">
-            {events.slice(0, 10).map((evt, i) => (
-              <motion.div
+            {events.slice(0, 10).map(evt => (
+              // Plain div with key — no re-animation on each 2s poll
+              <div
                 key={evt.id}
-                initial={{ opacity: 0, x: 16 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: i * 0.04 }}
                 className="flex items-center px-3 py-2.5 border-b border-border hover:bg-muted/30 transition-colors cursor-pointer"
               >
                 <span className="font-mono text-[11px] text-muted-foreground w-14 shrink-0">{evt.time}</span>
@@ -266,8 +362,13 @@ export default function Dashboard() {
                   <div className="text-[11px] text-muted-foreground truncate">{evt.camera}</div>
                 </div>
                 <div className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT[evt.status] ?? 'bg-zinc-500'}`} />
-              </motion.div>
+              </div>
             ))}
+            {events.length === 0 && !loading && (
+              <div className="flex items-center justify-center h-20 text-muted-foreground text-xs font-mono uppercase tracking-widest">
+                No events recorded
+              </div>
+            )}
           </div>
         </div>
 

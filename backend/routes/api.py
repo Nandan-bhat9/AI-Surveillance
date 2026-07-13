@@ -3,7 +3,7 @@ import threading
 import time
 import sys
 import os
-from flask import Blueprint, jsonify, Response
+from flask import Blueprint, jsonify, Response, send_from_directory
 
 # Add project root to Python path for config access
 ROOT_DIR = os.path.abspath(
@@ -157,6 +157,17 @@ def cameras():
         }
 
     ])
+
+
+# =====================================================
+# SERVE SNAPSHOT IMAGES
+# =====================================================
+
+@api.route("/snapshots/<filename>")
+def serve_snapshot(filename):
+    snapshot_dir = config.SNAPSHOT_FOLDER
+    return send_from_directory(snapshot_dir, filename)
+
 
 
 # =====================================================
