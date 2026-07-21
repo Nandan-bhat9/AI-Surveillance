@@ -10,7 +10,7 @@ import torch
 # "video.mp4" = Video file
 # "rtsp://..." = RTSP stream
 
-VIDEO_SOURCE = 2
+VIDEO_SOURCE = 0
 
 # ==========================
 # MODEL
