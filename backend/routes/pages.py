@@ -1,16 +1,12 @@
-from flask import Blueprint
-from flask import render_template
+"""
+Page Blueprint for Server-Side Rendered Templates (if applicable)
+"""
 
-pages = Blueprint(
-    "pages",
-    __name__
-)
+from flask import Blueprint, render_template
+
+pages = Blueprint("pages", __name__)
 
 
 @pages.route("/")
-
 def home():
-
-    return render_template(
-        "index.html"
-    )
+    return render_template("index.html")

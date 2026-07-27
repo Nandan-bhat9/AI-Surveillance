@@ -1,11 +1,21 @@
-import cv2
-import threading
-import time
-import sys
-import os
-from flask import Blueprint, jsonify, Response, send_from_directory
+"""
+Backend REST API & MJPEG Stream Routes
 
-# Add project root to Python path for config access
+Phase 2: Camera CRUD  — GET/POST/PUT/DELETE /api/cameras
+Phase 3: RTSP support — handled inside CameraStream / CameraRegistry
+Phase 4: MJPEG feeds  — GET /api/video_feed/<camera_id>
+"""
+
+import io
+import os
+import sys
+import time
+
+import cv2
+import numpy as np
+from flask import Blueprint, Response, jsonify, request, send_from_directory
+
+# Ensure project root is available for imports
 ROOT_DIR = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..")
 )
@@ -13,266 +23,251 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 import config
+from camera.camera_manager import registry
+from services.camera_service import CameraService
 from services.database_service import DatabaseService
 from services.system_service import SystemService
 
-api = Blueprint(
-    "api",
-    __name__,
-    url_prefix="/api"
-)
+api = Blueprint("api", __name__, url_prefix="/api")
 
 database = DatabaseService()
 system = SystemService()
-
+cameras_svc = CameraService()
 
 # =====================================================
 # SYSTEM STATUS
 # =====================================================
-
 @api.route("/status")
 def status():
-
-    return jsonify(
-        system.get_status()
-    )
+    return jsonify(system.get_status())
 
 
 # =====================================================
 # EVENTS
 # =====================================================
-
 @api.route("/events")
 def events():
-
-    return jsonify(
-        database.get_latest_events()
-    )
+    return jsonify(database.get_latest_events())
 
 
 # =====================================================
 # STATISTICS
 # =====================================================
-
 @api.route("/statistics")
 def statistics():
-
-    events = database.get_all_events()
+    all_events = database.get_all_events()
 
     stats = {
-        "total_events": len(events),
+        "total_events": len(all_events),
         "critical": 0,
         "high": 0,
         "medium": 0,
         "low": 0,
-        "classes": {}
+        "classes": {},
     }
 
-    for event in events:
-
+    for event in all_events:
         class_name = event["class_name"]
 
         # Count each detected class
-        stats["classes"][class_name] = (
-            stats["classes"].get(class_name, 0) + 1
-        )
+        stats["classes"][class_name] = stats["classes"].get(class_name, 0) + 1
 
         # Threat classification
         if class_name in ["Handgun", "heavy-weapon", "fire"]:
             stats["critical"] += 1
-
         elif class_name == "smoke":
             stats["high"] += 1
-
         else:
             stats["low"] += 1
 
     return jsonify(stats)
 
+
 @api.route("/latest-threat")
 def latest_threat():
-
     detection = database.get_latest_detection()
 
     if detection is None:
-
-        return jsonify({
-            "status": "No Threat"
-        })
+        return jsonify({"status": "No Threat"})
 
     level = "LOW"
-
-    if detection["class_name"] in [
-        "Handgun",
-        "heavy-weapon",
-        "fire"
-    ]:
+    if detection["class_name"] in ["Handgun", "heavy-weapon", "fire"]:
         level = "CRITICAL"
-
     elif detection["class_name"] == "smoke":
         level = "HIGH"
 
-    return jsonify({
-
-        "level": level,
-
-        "object": detection["class_name"],
-
-        "confidence": round(
-            detection["confidence"] * 100,
-            2
-        ),
-
-        "camera": "Camera 1",
-
-        "timestamp": detection["timestamp"],
-
-        "snapshot": detection["image_path"]
-
-    })
+    return jsonify(
+        {
+            "level": level,
+            "object": detection["class_name"],
+            "confidence": round(detection["confidence"] * 100, 2),
+            "camera": "Camera 1",
+            "timestamp": detection["timestamp"],
+            "snapshot": detection["image_path"],
+        }
+    )
 
 
 @api.route("/snapshots")
 def snapshots():
-
-    snapshots = database.get_snapshots(limit=20)
-
-    return jsonify(snapshots)
-
-@api.route("/cameras")
-def cameras():
-
-    return jsonify([
-
-        {
-
-            "id": 1,
-
-            "name": "Camera 1",
-
-            "type": "Webcam",
-
-            "status": "Online"
-
-        }
-
-    ])
+    items = database.get_snapshots(limit=20)
+    return jsonify(items)
 
 
 # =====================================================
 # SERVE SNAPSHOT IMAGES
 # =====================================================
-
-@api.route("/snapshots/<filename>")
+@api.route("/snapshots/<path:filename>")
 def serve_snapshot(filename):
     snapshot_dir = config.SNAPSHOT_FOLDER
     return send_from_directory(snapshot_dir, filename)
 
 
+# =====================================================
+# CAMERA MANAGEMENT — Phase 2
+# =====================================================
+
+@api.route("/cameras", methods=["GET"])
+def get_cameras():
+    """List all cameras with live runtime state merged in."""
+    return jsonify(cameras_svc.list_cameras())
+
+
+@api.route("/cameras", methods=["POST"])
+def add_camera():
+    """Create a new camera and start its stream."""
+    body = request.get_json(silent=True) or {}
+
+    name = body.get("name", "").strip()
+    source = body.get("source", "").strip()
+
+    if not name:
+        return jsonify({"error": "name is required"}), 400
+    if source == "":
+        return jsonify({"error": "source is required"}), 400
+
+    cam = cameras_svc.add_camera(
+        name=name,
+        source=source,
+        cam_type=body.get("type", "Webcam"),
+        fps=int(body.get("fps", 30)),
+        resolution=body.get("resolution", "Unknown"),
+    )
+    return jsonify(cam), 201
+
+
+@api.route("/cameras/<int:camera_id>", methods=["PUT"])
+def update_camera(camera_id):
+    """Update camera fields. Restarts stream when source changes."""
+    body = request.get_json(silent=True) or {}
+
+    allowed = {"name", "source", "type", "fps", "resolution", "enabled"}
+    fields = {k: v for k, v in body.items() if k in allowed}
+
+    if not fields:
+        return jsonify({"error": "No updatable fields provided"}), 400
+
+    # Coerce types
+    if "fps" in fields:
+        fields["fps"] = int(fields["fps"])
+    if "enabled" in fields:
+        fields["enabled"] = int(bool(fields["enabled"]))
+
+    cam = cameras_svc.update_camera(camera_id, **fields)
+    if cam is None:
+        return jsonify({"error": "Camera not found"}), 404
+    return jsonify(cam)
+
+
+@api.route("/cameras/<int:camera_id>", methods=["DELETE"])
+def delete_camera(camera_id):
+    """Stop stream and remove camera from the database."""
+    deleted = cameras_svc.delete_camera(camera_id)
+    if not deleted:
+        return jsonify({"error": "Camera not found"}), 404
+    return jsonify({"success": True, "id": camera_id})
+
+
+@api.route("/cameras/<int:camera_id>/toggle", methods=["PATCH"])
+def toggle_camera(camera_id):
+    """Flip enabled / disabled state of a camera."""
+    cam = cameras_svc.toggle_camera(camera_id)
+    if cam is None:
+        return jsonify({"error": "Camera not found"}), 404
+    return jsonify(cam)
+
 
 # =====================================================
-# VIDEO FEED (MJPEG Stream with AI Detection)
+# VIDEO FEEDS — Phase 4 (per-camera MJPEG streaming)
 # =====================================================
 
-from detection.detection_manager import DetectionManager
-from renderer.renderer import Renderer
-from threat_engine.engine import ThreatEngine
-from database.db import DatabaseManager
-from storage.snapshot_manager import SnapshotManager
-from event_manager.event_manager import EventManager
+# Cache the "offline" placeholder JPEG so we don't regenerate it every frame
+_OFFLINE_JPEG: bytes | None = None
 
 
-class VideoCamera:
-    """Thread-safe webcam with AI detection pipeline."""
+def _make_offline_frame() -> bytes:
+    """Generate a dark 'Signal Lost' placeholder JPEG frame."""
+    global _OFFLINE_JPEG
+    if _OFFLINE_JPEG is not None:
+        return _OFFLINE_JPEG
 
-    _instance = None
-    _lock = threading.Lock()
+    img = np.zeros((360, 640, 3), dtype=np.uint8)
+    img[:] = (18, 18, 24)  # dark background
 
-    def __new__(cls):
-        with cls._lock:
-            if cls._instance is None:
-                cls._instance = super().__new__(cls)
-                cls._instance._initialized = False
-            return cls._instance
+    # Draw signal-lost icon area
+    cx, cy = 320, 160
+    cv2.circle(img, (cx, cy), 40, (60, 60, 70), 2)
+    cv2.line(img, (cx - 28, cy - 28), (cx + 28, cy + 28), (80, 80, 90), 2)
 
-    def __init__(self):
-        if self._initialized:
-            return
-        self._initialized = True
+    cv2.putText(
+        img, "SIGNAL LOST",
+        (220, 240),
+        cv2.FONT_HERSHEY_DUPLEX, 0.8, (100, 100, 110), 1, cv2.LINE_AA,
+    )
+    cv2.putText(
+        img, "Stream offline — reconnecting...",
+        (165, 280),
+        cv2.FONT_HERSHEY_PLAIN, 1.0, (60, 60, 70), 1, cv2.LINE_AA,
+    )
 
-        self.cap = cv2.VideoCapture(config.VIDEO_SOURCE)
-        self.frame = None
-        self.frame_lock = threading.Lock()
-        self.running = True
-
-        # AI pipeline
-        self.detection_manager = DetectionManager()
-        self.renderer = Renderer()
-        self.threat_engine = ThreatEngine()
-        self.db = DatabaseManager()
-        self.snapshot_manager = SnapshotManager()
-        self.event_manager = EventManager(
-            self.db,
-            self.snapshot_manager
-        )
-
-        # Background thread to read + process frames
-        self.thread = threading.Thread(target=self._update, daemon=True)
-        self.thread.start()
-
-    def _update(self):
-        while self.running:
-            success, frame = self.cap.read()
-            if not success:
-                time.sleep(0.1)
-                continue
-
-            # Run AI detection
-            detections = self.detection_manager.detect(frame)
-
-            # Evaluate threat level
-            threat = self.threat_engine.evaluate(detections)
-
-            # Draw bounding boxes on frame
-            for detection in detections:
-                self.renderer.draw_detection(frame, detection)
-
-            # Draw threat level overlay
-            self.renderer.draw_threat(frame, threat)
-
-            # Save events to database
-            self.event_manager.process(frame, detections)
-
-            with self.frame_lock:
-                self.frame = frame
-
-            time.sleep(0.03)
-
-    def get_frame(self):
-        with self.frame_lock:
-            if self.frame is None:
-                return None
-            _, jpeg = cv2.imencode('.jpg', self.frame)
-            return jpeg.tobytes()
+    _, jpeg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
+    _OFFLINE_JPEG = jpeg.tobytes()
+    return _OFFLINE_JPEG
 
 
-def generate_frames():
-    camera = VideoCamera()
+def _generate_mjpeg(camera_id: int):
+    """Generator that yields MJPEG boundary frames for a single camera."""
+    BOUNDARY = b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
+    TAIL = b"\r\n"
+
     while True:
-        frame = camera.get_frame()
-        if frame is not None:
-            yield (
-                b'--frame\r\n'
-                b'Content-Type: image/jpeg\r\n\r\n' +
-                frame +
-                b'\r\n'
-            )
-        time.sleep(0.03)
+        # Re-fetch stream every iteration so newly added cameras are picked up
+        stream = registry.get_stream(camera_id)
+        frame_bytes = None
+
+        if stream is not None:
+            frame_bytes = stream.get_frame()
+
+        if frame_bytes is None:
+            frame_bytes = _make_offline_frame()
+
+        yield BOUNDARY + frame_bytes + TAIL
+        time.sleep(0.033)  # ~30 fps cap
 
 
-@api.route("/video-feed")
-def video_feed():
+@api.route("/video_feed/<int:camera_id>")
+def video_feed(camera_id):
+    """Per-camera MJPEG stream with AI detection overlays."""
     return Response(
-        generate_frames(),
-        mimetype='multipart/x-mixed-replace; boundary=frame'
+        _generate_mjpeg(camera_id),
+        mimetype="multipart/x-mixed-replace; boundary=frame",
+    )
+
+
+# Legacy alias: keep /api/video-feed pointing to camera id=1
+@api.route("/video-feed")
+def video_feed_legacy():
+    return Response(
+        _generate_mjpeg(1),
+        mimetype="multipart/x-mixed-replace; boundary=frame",
     )

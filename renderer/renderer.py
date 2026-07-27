@@ -1,6 +1,7 @@
 """
 Renderer Module
-Responsible only for drawing on frames.
+
+Responsible for drawing bounding boxes, threat overlays, and FPS metrics on OpenCV frames.
 """
 
 import cv2
@@ -9,26 +10,19 @@ import config
 
 class Renderer:
 
-    def __init__(self):
-        pass
-
     def draw_detection(self, frame, detection):
-
-        x1 = detection.x1
-        y1 = detection.y1
-        x2 = detection.x2
-        y2 = detection.y2
+        """Draw bounding box and class label on frame."""
+        x1, y1, x2, y2 = detection.x1, detection.y1, detection.x2, detection.y2
 
         cv2.rectangle(
             frame,
             (x1, y1),
             (x2, y2),
             config.BOX_COLOR,
-            config.BOX_THICKNESS
+            config.BOX_THICKNESS,
         )
 
         label = f"{detection.class_name} {detection.confidence:.2f}"
-
         cv2.putText(
             frame,
             label,
@@ -36,11 +30,11 @@ class Renderer:
             cv2.FONT_HERSHEY_SIMPLEX,
             config.FONT_SCALE,
             config.TEXT_COLOR,
-            config.FONT_THICKNESS
+            config.FONT_THICKNESS,
         )
 
     def draw_fps(self, frame, fps):
-
+        """Draw FPS counter on top-left of frame."""
         cv2.putText(
             frame,
             f"FPS : {fps}",
@@ -48,11 +42,11 @@ class Renderer:
             cv2.FONT_HERSHEY_SIMPLEX,
             0.8,
             (0, 255, 255),
-            2
+            2,
         )
 
     def draw_device(self, frame):
-
+        """Draw device hardware accelerator name (CUDA/CPU)."""
         cv2.putText(
             frame,
             f"Device : {config.DEVICE.upper()}",
@@ -60,11 +54,11 @@ class Renderer:
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
             (255, 255, 0),
-            2
+            2,
         )
 
     def draw_camera_name(self, frame, name="Camera 1"):
-
+        """Draw camera identifier name."""
         cv2.putText(
             frame,
             name,
@@ -72,23 +66,20 @@ class Renderer:
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
             (255, 255, 255),
-            2
+            2,
         )
 
     def draw_threat(self, frame, threat):
-
+        """Draw threat level badge and warning text overlay."""
         if threat is None:
             return
 
         if threat.level == "CRITICAL":
             color = (0, 0, 255)
-
         elif threat.level == "HIGH":
             color = (0, 140, 255)
-
         elif threat.level == "MEDIUM":
             color = (0, 255, 255)
-
         else:
             color = (0, 255, 0)
 
@@ -99,7 +90,7 @@ class Renderer:
             cv2.FONT_HERSHEY_SIMPLEX,
             0.8,
             color,
-            2
+            2,
         )
 
         cv2.putText(
@@ -109,12 +100,9 @@ class Renderer:
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
             color,
-            2
+            2,
         )
 
     def show(self, frame):
-
-        cv2.imshow(
-            config.WINDOW_NAME,
-            frame
-        )
+        """Display image frame in OpenCV desktop GUI window."""
+        cv2.imshow(config.WINDOW_NAME, frame)

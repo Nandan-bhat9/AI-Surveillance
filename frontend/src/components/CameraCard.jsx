@@ -1,39 +1,69 @@
-import { useState, useRef } from 'react';
-import { motion } from 'framer-motion';
-import { Maximize, X, AlertTriangle, Info } from 'lucide-react';
-import ThreatBadge from './ThreatBadge';
+import { useState, useRef } from "react";
+import { motion } from "framer-motion";
+import {
+  Maximize, X, AlertTriangle, Info, MoreVertical,
+  Edit2, Trash2, Power, PowerOff, RefreshCw, Clock,
+} from "lucide-react";
+import ThreatBadge from "./ThreatBadge";
+import { videoFeedUrl } from "../api/api";
+
+// -----------------------------------------------
+// Health dot indicator
+// -----------------------------------------------
+function HealthDot({ status }) {
+  if (status === "online") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-green-400">
+        <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
+        ONLINE
+      </span>
+    );
+  }
+  if (status === "warning") {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-yellow-400">
+        <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse" />
+        WARNING
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-zinc-500">
+      <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
+      OFFLINE
+    </span>
+  );
+}
 
 // -----------------------------------------------
 // Full-screen camera modal
 // -----------------------------------------------
 function FullscreenModal({ camera, onClose }) {
+  const feedUrl = videoFeedUrl(camera.id);
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black flex flex-col"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 bg-black flex flex-col" onClick={onClose}>
       {/* Top bar */}
       <div
         className="flex items-center justify-between px-6 py-3 bg-black/80 backdrop-blur shrink-0"
-        onClick={e => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
       >
         <div>
           <span className="font-bold text-sm text-white font-mono">{camera.name}</span>
-          {camera.location && (
-            <span className="text-xs text-white/50 ml-2 font-mono">{camera.location}</span>
+          {camera.resolution && camera.resolution !== "Unknown" && (
+            <span className="text-xs text-white/50 ml-2 font-mono">{camera.resolution}</span>
           )}
         </div>
         <div className="flex items-center gap-4">
-          {camera.status === 'online' && (
-            <div className="flex items-center gap-1.5 text-[10px] font-mono text-white/70">
-              <div className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
-              LIVE
-            </div>
+          <HealthDot status={camera.status} />
+          {camera.fps > 0 && (
+            <span className="text-[10px] font-mono text-white/50">{camera.fps} fps</span>
           )}
-          <ThreatBadge level={camera.threatLevel} />
+          {camera.threatLevel && camera.threatLevel !== "safe" && (
+            <ThreatBadge level={camera.threatLevel} />
+          )}
           <button
             onClick={onClose}
-            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
+            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -41,15 +71,15 @@ function FullscreenModal({ camera, onClose }) {
       </div>
 
       {/* Feed */}
-      <div className="flex-1 flex items-center justify-center bg-black" onClick={e => e.stopPropagation()}>
-        {camera.status === 'offline' ? (
-          <div className="flex flex-col items-center text-zinc-500">
-            <AlertTriangle className="w-12 h-12 mb-3 opacity-50" />
-            <span className="font-mono text-sm uppercase tracking-widest">Signal Lost</span>
-          </div>
+      <div
+        className="flex-1 flex items-center justify-center bg-black"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {camera.status === "offline" || !camera.enabled ? (
+          <OfflinePlaceholder />
         ) : (
           <img
-            src="http://127.0.0.1:5000/api/video-feed"
+            src={feedUrl}
             alt={`${camera.name} fullscreen`}
             className="max-w-full max-h-full object-contain"
           />
@@ -60,47 +90,127 @@ function FullscreenModal({ camera, onClose }) {
 }
 
 // -----------------------------------------------
-// Camera info popover
+// Offline / disabled placeholder
 // -----------------------------------------------
-function CameraInfoPopover({ camera, onClose }) {
+function OfflinePlaceholder({ disabled }) {
   return (
-    <>
-      {/* Click-outside overlay */}
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div
-        className="absolute top-9 right-0 z-50 w-48 bg-card border border-border rounded-xl shadow-xl p-3 text-xs font-mono space-y-2"
-        style={{ minWidth: '180px' }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="font-bold text-foreground uppercase tracking-widest mb-1 text-[10px]">Camera Info</div>
-        <Row label="ID" value={camera.id} />
-        <Row label="Name" value={camera.name} />
-        <Row label="Type" value={camera.type ?? 'Webcam'} />
-        <Row label="Status" value={camera.status} />
-        <Row label="Signal" value={`${camera.signal ?? 85}%`} />
-      </div>
-    </>
-  );
-}
-
-function Row({ label, value }) {
-  return (
-    <div className="flex justify-between text-[10px]">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="text-foreground capitalize">{value}</span>
+    <div className="flex flex-col items-center text-zinc-500 z-10 gap-2">
+      <AlertTriangle className="w-8 h-8 opacity-40" />
+      <span className="font-mono text-xs uppercase tracking-widest">
+        {disabled ? "Camera Disabled" : "Signal Lost"}
+      </span>
     </div>
   );
 }
 
 // -----------------------------------------------
-// CameraCard
+// Camera info popover
 // -----------------------------------------------
-export default function CameraCard({ camera }) {
-  const { name, location, status, signal, threatLevel, id } = camera;
-  const isAlert = threatLevel === 'critical' || threatLevel === 'high';
+function CameraInfoPopover({ camera, onClose }) {
+  const lastSeen = camera.last_seen
+    ? new Date(camera.last_seen.replace(" ", "T")).toLocaleTimeString("en-US", {
+        hour12: false, hour: "2-digit", minute: "2-digit",
+      })
+    : "—";
+
+  return (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <div
+        className="absolute top-9 right-0 z-50 w-52 bg-card border border-border rounded-xl shadow-xl p-3 text-xs font-mono space-y-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="font-bold text-foreground uppercase tracking-widest mb-1 text-[10px]">
+          Camera Info
+        </div>
+        <Row label="ID" value={`#${camera.id}`} />
+        <Row label="Name" value={camera.name} />
+        <Row label="Type" value={camera.type ?? "Webcam"} />
+        <Row label="Source" value={camera.source || "—"} mono />
+        <Row label="Resolution" value={camera.resolution ?? "Unknown"} />
+        <Row label="FPS" value={camera.fps ? `${camera.fps} fps` : "—"} />
+        <Row label="Status" value={camera.status} />
+        <div className="flex justify-between text-[10px]">
+          <span className="text-muted-foreground flex items-center gap-1">
+            <Clock className="w-2.5 h-2.5" />Last seen
+          </span>
+          <span className="text-foreground">{lastSeen}</span>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Row({ label, value, mono }) {
+  return (
+    <div className="flex justify-between text-[10px] gap-2">
+      <span className="text-muted-foreground shrink-0">{label}</span>
+      <span className={`text-foreground truncate capitalize ${mono ? "font-mono text-[9px]" : ""}`}>{value}</span>
+    </div>
+  );
+}
+
+// -----------------------------------------------
+// Action menu (Edit / Delete / Toggle)
+// -----------------------------------------------
+function ActionMenu({ camera, onEdit, onDelete, onToggle, onClose }) {
+  return (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <div
+        className="absolute top-9 right-0 z-50 w-44 bg-card border border-border rounded-xl shadow-xl py-1 text-xs font-mono"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={() => { onEdit(); onClose(); }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-muted/50 text-foreground transition-colors cursor-pointer"
+        >
+          <Edit2 className="w-3.5 h-3.5 text-muted-foreground" />
+          Edit Camera
+        </button>
+        <button
+          onClick={() => { onToggle(); onClose(); }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-muted/50 transition-colors cursor-pointer"
+        >
+          {camera.enabled ? (
+            <>
+              <PowerOff className="w-3.5 h-3.5 text-yellow-500" />
+              <span className="text-yellow-400">Disable</span>
+            </>
+          ) : (
+            <>
+              <Power className="w-3.5 h-3.5 text-green-500" />
+              <span className="text-green-400">Enable</span>
+            </>
+          )}
+        </button>
+        <div className="border-t border-border my-1" />
+        <button
+          onClick={() => { onDelete(); onClose(); }}
+          className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-red-950/40 text-red-400 transition-colors cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          Delete Camera
+        </button>
+      </div>
+    </>
+  );
+}
+
+// -----------------------------------------------
+// CameraCard Component
+// -----------------------------------------------
+export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
+  const { name, status, fps, resolution, threatLevel, id, enabled } = camera;
+  const isAlert = threatLevel === "critical" || threatLevel === "high";
+  const isOnline = status === "online" && enabled;
+
   const [fullscreen, setFullscreen] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const settingsBtnRef = useRef(null);
+  const [showMenu, setShowMenu] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  const feedUrl = videoFeedUrl(id);
 
   return (
     <>
@@ -110,65 +220,98 @@ export default function CameraCard({ camera }) {
 
       <motion.div
         whileHover={{ scale: 1.02 }}
-        className={`bg-card border rounded-xl overflow-hidden flex flex-col transition-shadow ${
+        className={`bg-card border rounded-xl overflow-hidden flex flex-col transition-shadow h-full ${
           isAlert
-            ? 'border-red-500/50 shadow-[0_0_18px_rgba(255,59,48,0.18)]'
-            : 'border-border'
+            ? "border-red-500/50 shadow-[0_0_18px_rgba(255,59,48,0.18)]"
+            : !enabled
+            ? "border-border opacity-60"
+            : "border-border"
         }`}
       >
         {/* Feed area */}
         <div className="relative flex-1 bg-black min-h-[150px] flex items-center justify-center group overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/40 pointer-events-none z-10" />
 
-          {status === 'offline' ? (
-            <div className="flex flex-col items-center text-zinc-500 z-10">
-              <AlertTriangle className="w-8 h-8 mb-2 opacity-50" />
-              <span className="font-mono text-xs uppercase tracking-widest">Signal Lost</span>
-            </div>
+          {!isOnline || imgError ? (
+            <OfflinePlaceholder disabled={!enabled} />
           ) : (
             <img
-              src="http://127.0.0.1:5000/api/video-feed"
+              src={feedUrl}
               alt={`${name} live feed`}
               className="absolute inset-0 w-full h-full object-cover z-0"
+              onError={() => setImgError(true)}
+              onLoad={() => setImgError(false)}
             />
           )}
 
-          {/* Top badges */}
+          {/* Top-left badges */}
           <div className="absolute top-2 left-2 z-20 flex gap-1.5">
-            {status === 'online' && (
-              <div className="bg-black/60 backdrop-blur text-[10px] px-2 py-0.5 rounded border border-white/10 flex items-center gap-1.5 font-mono">
-                <div className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
+            {isOnline && (
+              <div className="bg-black/60 backdrop-blur text-[10px] px-2 py-0.5 rounded border border-white/10 flex items-center gap-1.5 font-mono text-white">
+                <div className="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse" />
                 LIVE
               </div>
             )}
-            {threatLevel !== 'safe' && <ThreatBadge level={threatLevel} />}
+            {fps > 0 && isOnline && (
+              <div className="bg-black/60 backdrop-blur text-[10px] px-2 py-0.5 rounded border border-white/10 font-mono text-white/70">
+                {fps} fps
+              </div>
+            )}
+            {threatLevel && threatLevel !== "safe" && (
+              <ThreatBadge level={threatLevel} />
+            )}
           </div>
 
-          {/* Hover action buttons — now functional */}
+          {/* Resolution badge top-center */}
+          {resolution && resolution !== "Unknown" && isOnline && (
+            <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 bg-black/50 backdrop-blur text-[9px] px-2 py-0.5 rounded border border-white/10 font-mono text-white/50">
+              {resolution}
+            </div>
+          )}
+
+          {/* Hover action buttons */}
           <div className="absolute top-2 right-2 z-20 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            {/* Info / Settings */}
-            <div className="relative" ref={settingsBtnRef}>
+            {/* Info popover */}
+            <div className="relative">
               <button
-                onClick={e => { e.stopPropagation(); setShowInfo(v => !v); }}
+                onClick={(e) => { e.stopPropagation(); setShowInfo((v) => !v); }}
                 title="Camera info"
-                className="p-1.5 bg-black/60 backdrop-blur rounded border border-white/10 text-white hover:text-primary transition-colors"
+                className="p-1.5 bg-black/60 backdrop-blur rounded border border-white/10 text-white hover:text-primary transition-colors cursor-pointer"
               >
                 <Info className="w-4 h-4" />
               </button>
               {showInfo && (
-                <CameraInfoPopover
-                  camera={camera}
-                  anchorRef={settingsBtnRef}
-                  onClose={() => setShowInfo(false)}
-                />
+                <CameraInfoPopover camera={camera} onClose={() => setShowInfo(false)} />
               )}
             </div>
 
+            {/* Action menu */}
+            {(onEdit || onDelete || onToggle) && (
+              <div className="relative">
+                <button
+                  onClick={(e) => { e.stopPropagation(); setShowMenu((v) => !v); }}
+                  title="Camera options"
+                  className="p-1.5 bg-black/60 backdrop-blur rounded border border-white/10 text-white hover:text-primary transition-colors cursor-pointer"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+                {showMenu && (
+                  <ActionMenu
+                    camera={camera}
+                    onEdit={() => onEdit?.(camera)}
+                    onDelete={() => onDelete?.(camera)}
+                    onToggle={() => onToggle?.(camera)}
+                    onClose={() => setShowMenu(false)}
+                  />
+                )}
+              </div>
+            )}
+
             {/* Fullscreen */}
             <button
-              onClick={e => { e.stopPropagation(); setFullscreen(true); }}
+              onClick={(e) => { e.stopPropagation(); setFullscreen(true); }}
               title="Fullscreen view"
-              className="p-1.5 bg-black/60 backdrop-blur rounded border border-white/10 text-white hover:text-primary transition-colors"
+              className="p-1.5 bg-black/60 backdrop-blur rounded border border-white/10 text-white hover:text-primary transition-colors cursor-pointer"
             >
               <Maximize className="w-4 h-4" />
             </button>
@@ -178,24 +321,14 @@ export default function CameraCard({ camera }) {
           <div className="absolute bottom-2 left-2 right-2 z-20 flex justify-between items-end">
             <div>
               <h3 className="font-bold text-sm text-white drop-shadow-md leading-tight">{name}</h3>
-              <p className="text-[11px] text-white/60 font-mono drop-shadow-md">
-                {location}{id ? ` · ${id}` : ''}
-              </p>
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <div className="text-[10px] font-mono text-white/60">SIG: {signal}%</div>
-              <div className="flex gap-0.5">
-                {[...Array(5)].map((_, i) => (
-                  <div
-                    key={i}
-                    className={`w-1.5 h-3 rounded-sm ${
-                      i < Math.ceil(signal / 20)
-                        ? signal > 50 ? 'bg-green-500' : 'bg-yellow-400'
-                        : 'bg-white/15'
-                    }`}
-                  />
-                ))}
+              <div className="flex items-center gap-2 mt-0.5">
+                <HealthDot status={enabled ? status : "offline"} />
+                <span className="text-[10px] font-mono text-white/40">#{id}</span>
               </div>
+            </div>
+            {/* Type badge */}
+            <div className="text-[9px] font-mono text-white/40 bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
+              {camera.type ?? "CAM"}
             </div>
           </div>
         </div>

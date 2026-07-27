@@ -1,130 +1,42 @@
-import sqlite3
+"""
+Database Service Layer for Flask API
+
+Delegates queries to DatabaseManager to ensure unified database access logic.
+"""
+
 import os
+import sys
 
-BASE_DIR = os.path.abspath(
-    os.path.join(
-        os.path.dirname(__file__),
-        "..",
-        ".."
-    )
+# Ensure project root is available on sys.path
+ROOT_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..")
 )
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 
-DATABASE_PATH = os.path.join(BASE_DIR, "events.db")
+from database.db import DatabaseManager
 
 
 class DatabaseService:
 
     def __init__(self):
-        self.db = DATABASE_PATH
-
-    def get_connection(self):
-
-        return sqlite3.connect(self.db)
+        self.db = DatabaseManager()
 
     def get_all_events(self):
-
-        conn = self.get_connection()
-
-        conn.row_factory = sqlite3.Row
-
-        cursor = conn.cursor()
-
-        cursor.execute("""
-            SELECT *
-            FROM detections
-            ORDER BY id DESC
-        """)
-
-        rows = cursor.fetchall()
-
-        conn.close()
-
-        return [dict(row) for row in rows]
+        return self.db.get_all_events()
 
     def get_latest_events(self, limit=20):
-
-        conn = self.get_connection()
-
-        conn.row_factory = sqlite3.Row
-
-        cursor = conn.cursor()
-
-        cursor.execute("""
-
-            SELECT *
-
-            FROM detections
-
-            ORDER BY id DESC
-
-            LIMIT ?
-
-        """, (limit,))
-
-        rows = cursor.fetchall()
-
-        conn.close()
-
-        return [dict(row) for row in rows]
+        return self.db.get_latest_events(limit=limit)
 
     def get_latest_detection(self):
-
-        conn = self.get_connection()
-
-        conn.row_factory = sqlite3.Row
-
-        cursor = conn.cursor()
-
-        cursor.execute("""
-
-            SELECT *
-
-            FROM detections
-
-            ORDER BY id DESC
-
-            LIMIT 1
-
-        """)
-
-        row = cursor.fetchone()
-
-        conn.close()
-
-        if row is None:
-
-            return None
-
-        return dict(row)
-
+        return self.db.get_latest_detection()
 
     def get_snapshots(self, limit=20):
+        return self.db.get_snapshots(limit=limit)
 
-        conn = self.get_connection()
+    # Camera passthrough
+    def get_all_cameras(self):
+        return self.db.get_all_cameras()
 
-        conn.row_factory = sqlite3.Row
-
-        cursor = conn.cursor()
-
-        cursor.execute("""
-
-            SELECT
-                id,
-                timestamp,
-                class_name,
-                confidence,
-                image_path
-
-            FROM detections
-
-            ORDER BY id DESC
-
-            LIMIT ?
-
-        """, (limit,))
-
-        rows = cursor.fetchall()
-
-        conn.close()
-
-        return [dict(row) for row in rows]
+    def get_camera(self, camera_id):
+        return self.db.get_camera(camera_id)

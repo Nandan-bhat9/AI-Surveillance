@@ -1,44 +1,34 @@
+"""
+Logging Utility Module
+
+Configures file handlers for info logs, error logs, and stdout streaming.
+"""
+
 import logging
 import os
 
-# Create logs directory
+# Create logs directory if needed
 os.makedirs("logs", exist_ok=True)
 
 logger = logging.getLogger("AI-Surveillance")
 logger.setLevel(logging.INFO)
 
-# Prevent duplicate handlers
+# Prevent duplicate handlers if re-imported
 if not logger.handlers:
+    formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
 
-    formatter = logging.Formatter(
-        "%(asctime)s | %(levelname)s | %(message)s"
-    )
-
-    # ----------------------------
-    # General Log File
-    # ----------------------------
-    info_handler = logging.FileHandler(
-        "logs/surveillance.log"
-    )
-
+    # General Log File Handler
+    info_handler = logging.FileHandler("logs/surveillance.log")
     info_handler.setLevel(logging.INFO)
     info_handler.setFormatter(formatter)
 
-    # ----------------------------
-    # Error Log File
-    # ----------------------------
-    error_handler = logging.FileHandler(
-        "logs/errors.log"
-    )
-
+    # Error Log File Handler
+    error_handler = logging.FileHandler("logs/errors.log")
     error_handler.setLevel(logging.ERROR)
     error_handler.setFormatter(formatter)
 
-    # ----------------------------
-    # Console Output
-    # ----------------------------
+    # Console Output Handler
     console_handler = logging.StreamHandler()
-
     console_handler.setLevel(logging.INFO)
     console_handler.setFormatter(formatter)
 
