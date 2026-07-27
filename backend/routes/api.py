@@ -26,6 +26,7 @@ import config
 from camera.camera_manager import registry
 from services.camera_service import CameraService
 from services.database_service import DatabaseService
+from services.settings_service import SettingsService
 from services.system_service import SystemService
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -33,6 +34,7 @@ api = Blueprint("api", __name__, url_prefix="/api")
 database = DatabaseService()
 system = SystemService()
 cameras_svc = CameraService()
+settings_svc = SettingsService()
 
 # =====================================================
 # SYSTEM STATUS
@@ -112,6 +114,61 @@ def latest_threat():
 def snapshots():
     items = database.get_snapshots(limit=20)
     return jsonify(items)
+
+
+# =====================================================
+# SETTINGS — Phase 5
+# =====================================================
+
+@api.route("/settings", methods=["GET"])
+def get_settings():
+    """Return all current settings as a {key: value} JSON object."""
+    return jsonify(settings_svc.get_all())
+
+
+@api.route("/settings", methods=["PUT"])
+def update_settings():
+    """Bulk-update settings. Body: {key: value, ...}"""
+    payload = request.get_json(silent=True) or {}
+    if not payload:
+        return jsonify({"error": "Empty payload"}), 400
+
+    results = settings_svc.bulk_update(payload)
+    unknown = [k for k, ok in results.items() if not ok]
+    if unknown:
+        return jsonify({"error": f"Unknown settings key(s): {unknown}"}), 400
+
+    return jsonify({"success": True, "updated": list(results.keys())})
+
+
+@api.route("/settings/<string:key>", methods=["GET"])
+def get_setting(key):
+    """Return a single setting value."""
+    value = settings_svc.get(key)
+    if value is None:
+        return jsonify({"error": f"Unknown setting: {key}"}), 404
+    return jsonify({"key": key, "value": value})
+
+
+@api.route("/settings/<string:key>", methods=["PUT"])
+def update_setting(key):
+    """Update a single setting. Body: {"value": <new_value>}"""
+    body = request.get_json(silent=True) or {}
+    if "value" not in body:
+        return jsonify({"error": "'value' field is required"}), 400
+
+    ok = settings_svc.update(key, body["value"])
+    if not ok:
+        return jsonify({"error": f"Unknown setting: {key}"}), 404
+
+    return jsonify({"key": key, "value": settings_svc.get(key)})
+
+
+@api.route("/settings/reset", methods=["POST"])
+def reset_settings():
+    """Reset all settings to their factory defaults."""
+    settings_svc.reset()
+    return jsonify({"success": True, "settings": settings_svc.get_all()})
 
 
 # =====================================================
