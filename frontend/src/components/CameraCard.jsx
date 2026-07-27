@@ -220,7 +220,7 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
 
       <motion.div
         whileHover={{ scale: 1.02 }}
-        className={`bg-card border rounded-xl overflow-hidden flex flex-col transition-shadow h-full ${
+        className={`bg-card border rounded-xl overflow-visible flex flex-col transition-shadow h-full ${
           isAlert
             ? "border-red-500/50 shadow-[0_0_18px_rgba(255,59,48,0.18)]"
             : !enabled
@@ -229,20 +229,22 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
         }`}
       >
         {/* Feed area */}
-        <div className="relative flex-1 bg-black min-h-[150px] flex items-center justify-center group overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/40 pointer-events-none z-10" />
-
-          {!isOnline || imgError ? (
-            <OfflinePlaceholder disabled={!enabled} />
-          ) : (
-            <img
-              src={feedUrl}
-              alt={`${name} live feed`}
-              className="absolute inset-0 w-full h-full object-cover z-0"
-              onError={() => setImgError(true)}
-              onLoad={() => setImgError(false)}
-            />
-          )}
+        <div className="relative flex-1 bg-black min-h-[150px] flex items-center justify-center group rounded-xl">
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/40 pointer-events-none z-10 rounded-xl" />
+          {/* Overflow clip wrapper for the feed image — keeps rounded corners without clipping the action menu */}
+          <div className="absolute inset-0 overflow-hidden rounded-xl z-0">
+            {!isOnline || imgError ? (
+              <OfflinePlaceholder disabled={!enabled} />
+            ) : (
+              <img
+                src={feedUrl}
+                alt={`${name} live feed`}
+                className="absolute inset-0 w-full h-full object-cover"
+                onError={() => setImgError(true)}
+                onLoad={() => setImgError(false)}
+              />
+            )}
+          </div>
 
           {/* Top-left badges */}
           <div className="absolute top-2 left-2 z-20 flex gap-1.5">
@@ -269,8 +271,8 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
             </div>
           )}
 
-          {/* Hover action buttons */}
-          <div className="absolute top-2 right-2 z-20 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          {/* Hover action buttons — stay visible when a popover / menu is open */}
+          <div className={`absolute top-2 right-2 flex gap-1 transition-opacity ${showMenu || showInfo ? "opacity-100 z-50" : "opacity-0 group-hover:opacity-100 z-20"}`}>
             {/* Info popover */}
             <div className="relative">
               <button
