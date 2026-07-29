@@ -48,10 +48,37 @@ export function videoFeedUrl(cameraId) {
 
 // -----------------------------------------------
 // SYSTEM STATUS
-// GET /api/status
+// GET /api/status (legacy)
 // -----------------------------------------------
 export async function getStatus() {
   const { data } = await API.get("/status");
+  return data;
+}
+
+// -----------------------------------------------
+// SYSTEM STATUS PANEL — Phase 6
+// GET /api/system/status
+// -----------------------------------------------
+export async function getSystemStatus() {
+  const { data } = await API.get("/system/status");
+  return data;
+}
+
+// -----------------------------------------------
+// PERFORMANCE METRICS — Phase 6
+// GET /api/performance
+// -----------------------------------------------
+export async function getPerformance() {
+  const { data } = await API.get("/performance");
+  return data;
+}
+
+// -----------------------------------------------
+// STORAGE INFO — Phase 6
+// GET /api/storage
+// -----------------------------------------------
+export async function getStorage() {
+  const { data } = await API.get("/storage");
   return data;
 }
 
@@ -108,24 +135,133 @@ export async function toggleCamera(id) {
   return normalizeCamera(data);
 }
 
-// -----------------------------------------------
-// EVENTS
-// GET /api/events
-// -----------------------------------------------
-export async function getEvents() {
-  const { data } = await API.get("/events");
+/** GET /api/camera/:id/diagnostics */
+export async function getCameraDiagnostics(id) {
+  const { data } = await API.get(`/camera/${id}/diagnostics`);
+  return data;
+}
 
-  return data.map((event) => ({
+/** POST /api/camera/:id/restart */
+export async function restartCameraStream(id) {
+  const { data } = await API.post(`/camera/${id}/restart`);
+  return data;
+}
+
+// -----------------------------------------------
+// EVENTS — Phase 2 + Phase 6 extensions
+// -----------------------------------------------
+
+/** Normalize a raw event row */
+function normalizeEvent(event) {
+  return {
     id: event.id,
     time: formatTimestamp(event.timestamp),
     rawTimestamp: event.timestamp,
     camera: event.camera_name ?? event.camera ?? "Camera 1",
     threat: event.class_name,
     severity: classifySeverity(event.class_name),
-    status: "active",
+    status: event.status ?? "new",
     confidence: Math.round((event.confidence ?? 0) * 100),
     image: event.image_path ?? null,
-  }));
+    notes: event.notes ?? "",
+    reviewedBy: event.reviewed_by ?? "",
+    reviewedAt: event.reviewed_at ?? "",
+    threatLevel: event.threat_level ?? "",
+    bbox: {
+      x1: event.x1,
+      y1: event.y1,
+      x2: event.x2,
+      y2: event.y2,
+    },
+    processingTimeMs: event.processing_time_ms ?? 0,
+  };
+}
+
+/** GET /api/events */
+export async function getEvents() {
+  const { data } = await API.get("/events");
+  if (Array.isArray(data)) return data.map(normalizeEvent);
+  return (data.events ?? []).map(normalizeEvent);
+}
+
+/**
+ * GET /api/events with full filter/sort/pagination support
+ * params: { camera, threat, confidence_min, confidence_max,
+ *           date_from, date_to, status, class: className,
+ *           sort, page, per_page }
+ */
+export async function getFilteredEvents(params = {}) {
+  const { data } = await API.get("/events", { params });
+  const rows = Array.isArray(data) ? data : (data.events ?? []);
+  const total = data.total ?? rows.length;
+  return { events: rows.map(normalizeEvent), total };
+}
+
+/** GET /api/events/:id */
+export async function getEvent(id) {
+  const { data } = await API.get(`/events/${id}`);
+  return normalizeEvent(data);
+}
+
+/** POST /api/events/:id/acknowledge */
+export async function acknowledgeEvent(id) {
+  const { data } = await API.post(`/events/${id}/acknowledge`);
+  return data;
+}
+
+/** POST /api/events/:id/close */
+export async function closeEvent(id) {
+  const { data } = await API.post(`/events/${id}/close`);
+  return data;
+}
+
+/** DELETE /api/events/:id */
+export async function deleteEvent(id) {
+  const { data } = await API.delete(`/events/${id}`);
+  return data;
+}
+
+/** DELETE /api/events/bulk-delete  body: { ids: [] } */
+export async function bulkDeleteEvents(ids) {
+  const { data } = await API.delete("/events/bulk-delete", { data: { ids } });
+  return data;
+}
+
+/** PATCH /api/events/:id/notes  body: { notes } */
+export async function updateEventNotes(id, notes) {
+  const { data } = await API.patch(`/events/${id}/notes`, { notes });
+  return data;
+}
+
+// -----------------------------------------------
+// CLIENT-SIDE EXPORT HELPERS
+// -----------------------------------------------
+
+export function exportToCSV(events) {
+  const headers = ["ID", "Time", "Camera", "Threat", "Severity", "Status", "Confidence (%)"];
+  const rows = events.map((e) => [
+    e.id, e.time, e.camera, e.threat, e.severity, e.status, e.confidence,
+  ]);
+  const csv = [headers, ...rows]
+    .map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(","))
+    .join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `events_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function exportToJSON(events) {
+  const blob = new Blob([JSON.stringify(events, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `events_${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 // -----------------------------------------------
@@ -159,13 +295,11 @@ export async function getLatestThreat() {
 }
 
 // -----------------------------------------------
-// SNAPSHOTS
-// GET /api/snapshots
+// SNAPSHOTS — Phase 6 enhanced
 // -----------------------------------------------
-export async function getSnapshots() {
-  const { data } = await API.get("/snapshots");
 
-  return data.map((snap) => ({
+function normalizeSnapshot(snap) {
+  return {
     id: snap.id,
     time: formatTimestamp(snap.timestamp),
     rawTimestamp: snap.timestamp,
@@ -173,10 +307,97 @@ export async function getSnapshots() {
     severity: classifySeverity(snap.class_name),
     confidence: Math.round((snap.confidence ?? 0) * 100),
     imagePath: snap.image_path ?? null,
+    camera: snap.camera_name ?? "Unknown",
+    threatLevel: snap.threat_level ?? "",
+    fileSizeBytes: snap.file_size ?? 0,
+    resolution: snap.snap_resolution ?? "",
     imageUrl: snap.image_path
       ? `http://127.0.0.1:5000/api/snapshots/${encodeURIComponent(
           snap.image_path.split(/[\\\/]/).pop()
         )}`
       : null,
-  }));
+  };
+}
+
+/** GET /api/snapshots (simple) */
+export async function getSnapshots() {
+  const { data } = await API.get("/snapshots");
+  if (Array.isArray(data)) return data.map(normalizeSnapshot);
+  return (data.snapshots ?? []).map(normalizeSnapshot);
+}
+
+/**
+ * GET /api/snapshots with filters
+ * params: { camera, threat, filename, date_from, date_to, page, per_page }
+ */
+export async function getFilteredSnapshots(params = {}) {
+  const { data } = await API.get("/snapshots", { params });
+  const rows = Array.isArray(data) ? data : (data.snapshots ?? []);
+  const total = data.total ?? rows.length;
+  return { snapshots: rows.map(normalizeSnapshot), total };
+}
+
+/** DELETE /api/snapshots/:id */
+export async function deleteSnapshot(id) {
+  const { data } = await API.delete(`/snapshots/${id}`);
+  return data;
+}
+
+/** DELETE /api/snapshots/bulk-delete  body: { ids: [] } */
+export async function bulkDeleteSnapshots(ids) {
+  const { data } = await API.delete("/snapshots/bulk-delete", { data: { ids } });
+  return data;
+}
+
+// -----------------------------------------------
+// NOTIFICATIONS — Phase 6
+// -----------------------------------------------
+
+/** GET /api/notifications */
+export async function getNotifications(limit = 50) {
+  const { data } = await API.get("/notifications", { params: { limit } });
+  return data; // { notifications: [], unread_count: N }
+}
+
+/** PATCH /api/notifications/:id/read */
+export async function markNotificationRead(id) {
+  const { data } = await API.patch(`/notifications/${id}/read`);
+  return data;
+}
+
+/** POST /api/notifications/read-all */
+export async function markAllNotificationsRead() {
+  const { data } = await API.post("/notifications/read-all");
+  return data;
+}
+
+// -----------------------------------------------
+// GLOBAL SEARCH — Phase 6
+// GET /api/search?q=query
+// -----------------------------------------------
+export async function globalSearch(query) {
+  const { data } = await API.get("/search", { params: { q: query } });
+  return data; // { events: [], cameras: [], snapshots: [] }
+}
+
+// -----------------------------------------------
+// SETTINGS — Phase 5
+// -----------------------------------------------
+
+/** GET /api/settings → {key: value, ...} */
+export async function getSettings() {
+  const { data } = await API.get("/settings");
+  return data;
+}
+
+/** PUT /api/settings  — bulk update {key: value, ...} */
+export async function updateSettings(payload) {
+  const { data } = await API.put("/settings", payload);
+  return data;
+}
+
+/** POST /api/settings/reset → resets all to defaults */
+export async function resetSettings() {
+  const { data } = await API.post("/settings/reset");
+  return data.settings; // returns the full settings dict after reset
 }

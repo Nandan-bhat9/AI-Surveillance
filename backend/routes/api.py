@@ -4,6 +4,9 @@ Backend REST API & MJPEG Stream Routes
 Phase 2: Camera CRUD  — GET/POST/PUT/DELETE /api/cameras
 Phase 3: RTSP support — handled inside CameraStream / CameraRegistry
 Phase 4: MJPEG feeds  — GET /api/video_feed/<camera_id>
+Phase 5: Settings     — GET/PUT /api/settings
+Phase 6: Monitoring, Event Management, Snapshot Management,
+         Notifications, Global Search, Camera Diagnostics
 """
 
 import io
@@ -28,6 +31,8 @@ from services.camera_service import CameraService
 from services.database_service import DatabaseService
 from services.settings_service import SettingsService
 from services.system_service import SystemService
+from services.monitoring_service import MonitoringService
+from services.notification_service import NotificationService
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
@@ -35,9 +40,11 @@ database = DatabaseService()
 system = SystemService()
 cameras_svc = CameraService()
 settings_svc = SettingsService()
+monitoring_svc = MonitoringService()
+notif_svc = NotificationService()
 
 # =====================================================
-# SYSTEM STATUS
+# SYSTEM STATUS (legacy)
 # =====================================================
 @api.route("/status")
 def status():
@@ -45,11 +52,137 @@ def status():
 
 
 # =====================================================
-# EVENTS
+# SYSTEM STATUS PANEL — Phase 6
+# GET /api/system/status
 # =====================================================
-@api.route("/events")
+@api.route("/system/status")
+def system_status():
+    """Full system status: CPU, RAM, Disk, GPU, DB, AI model, backend."""
+    return jsonify(monitoring_svc.get_system_status())
+
+
+# =====================================================
+# PERFORMANCE METRICS — Phase 6
+# GET /api/performance
+# =====================================================
+@api.route("/performance")
+def performance():
+    """AI performance metrics: FPS, inference time, detections today, etc."""
+    return jsonify(monitoring_svc.get_performance_metrics(registry=registry))
+
+
+# =====================================================
+# STORAGE — Phase 6
+# GET /api/storage
+# =====================================================
+@api.route("/storage")
+def storage():
+    """Snapshot storage info: count, used MB, free MB."""
+    snapshot_folder = getattr(config, "SNAPSHOT_FOLDER", None)
+    return jsonify(monitoring_svc.get_storage_info(snapshot_folder=snapshot_folder))
+
+
+# =====================================================
+# EVENTS (legacy)
+# =====================================================
+@api.route("/events", methods=["GET"])
 def events():
+    """
+    GET /api/events
+    Supports optional query params for Phase 6 filtering/sorting/pagination:
+      camera, threat, confidence_min, confidence_max,
+      date_from (YYYY-MM-DD), date_to (YYYY-MM-DD),
+      status, class, sort, page, per_page
+    Falls back to simple list when no params given.
+    """
+    args = request.args
+
+    # Check if any filter params are present
+    filter_keys = {"camera", "threat", "confidence_min", "confidence_max",
+                   "date_from", "date_to", "status", "class", "sort", "page", "per_page"}
+    if any(k in args for k in filter_keys):
+        rows, total = database.db.get_events_filtered(
+            camera=args.get("camera"),
+            threat=args.get("threat"),
+            confidence_min=args.get("confidence_min"),
+            confidence_max=args.get("confidence_max"),
+            date_from=args.get("date_from"),
+            date_to=args.get("date_to"),
+            status=args.get("status"),
+            class_name=args.get("class"),
+            sort=args.get("sort", "newest"),
+            page=int(args.get("page", 1)),
+            per_page=int(args.get("per_page", 25)),
+        )
+        return jsonify({"events": rows, "total": total})
+
     return jsonify(database.get_latest_events())
+
+
+# =====================================================
+# EVENT MANAGEMENT — Phase 6
+# =====================================================
+
+@api.route("/events/<int:event_id>", methods=["GET"])
+def get_event(event_id):
+    """GET /api/events/<id> — retrieve single event."""
+    event = database.db.get_event(event_id)
+    if event is None:
+        return jsonify({"error": "Event not found"}), 404
+    return jsonify(event)
+
+
+@api.route("/events/<int:event_id>/acknowledge", methods=["POST"])
+def acknowledge_event(event_id):
+    """POST /api/events/<id>/acknowledge — set status to acknowledged."""
+    ok = database.db.acknowledge_event(event_id)
+    if not ok:
+        return jsonify({"error": "Event not found"}), 404
+    return jsonify({"success": True, "id": event_id, "status": "acknowledged"})
+
+
+@api.route("/events/<int:event_id>/close", methods=["POST"])
+def close_event(event_id):
+    """POST /api/events/<id>/close — set status to closed."""
+    ok = database.db.close_event(event_id)
+    if not ok:
+        return jsonify({"error": "Event not found"}), 404
+    return jsonify({"success": True, "id": event_id, "status": "closed"})
+
+
+@api.route("/events/<int:event_id>", methods=["DELETE"])
+def delete_event(event_id):
+    """DELETE /api/events/<id> — soft-delete event."""
+    ok = database.db.delete_event(event_id)
+    if not ok:
+        return jsonify({"error": "Event not found"}), 404
+    return jsonify({"success": True, "id": event_id})
+
+
+@api.route("/events/bulk-delete", methods=["DELETE"])
+def bulk_delete_events():
+    """DELETE /api/events/bulk-delete — soft-delete multiple events.
+    Body: {"ids": [1, 2, 3]}
+    """
+    body = request.get_json(silent=True) or {}
+    ids = body.get("ids", [])
+    if not ids or not isinstance(ids, list):
+        return jsonify({"error": "'ids' list is required"}), 400
+    count = database.db.bulk_delete_events([int(i) for i in ids])
+    return jsonify({"success": True, "deleted": count})
+
+
+@api.route("/events/<int:event_id>/notes", methods=["PATCH"])
+def update_event_notes(event_id):
+    """PATCH /api/events/<id>/notes — save operator notes.
+    Body: {"notes": "..."}
+    """
+    body = request.get_json(silent=True) or {}
+    notes = body.get("notes", "")
+    ok = database.db.update_event_notes(event_id, notes)
+    if not ok:
+        return jsonify({"error": "Event not found"}), 404
+    return jsonify({"success": True, "id": event_id, "notes": notes})
 
 
 # =====================================================
@@ -110,10 +243,108 @@ def latest_threat():
     )
 
 
-@api.route("/snapshots")
+# =====================================================
+# SNAPSHOTS — Phase 6 enhanced
+# =====================================================
+
+@api.route("/snapshots", methods=["GET"])
 def snapshots():
-    items = database.get_snapshots(limit=20)
+    """
+    GET /api/snapshots
+    Optional query params: camera, threat, filename, date_from, date_to, page, per_page
+    """
+    args = request.args
+    filter_keys = {"camera", "threat", "filename", "date_from", "date_to", "page", "per_page"}
+
+    if any(k in args for k in filter_keys):
+        rows, total = database.db.get_snapshots_filtered(
+            camera=args.get("camera"),
+            threat=args.get("threat"),
+            filename=args.get("filename"),
+            date_from=args.get("date_from"),
+            date_to=args.get("date_to"),
+            page=int(args.get("page", 1)),
+            per_page=int(args.get("per_page", 24)),
+        )
+        return jsonify({"snapshots": rows, "total": total})
+
+    items = database.get_snapshots(limit=int(args.get("limit", 50)))
     return jsonify(items)
+
+
+@api.route("/snapshots/<int:snapshot_id>", methods=["DELETE"])
+def delete_snapshot(snapshot_id):
+    """DELETE /api/snapshots/<id> — soft-delete snapshot."""
+    ok = database.db.delete_snapshot(snapshot_id)
+    if not ok:
+        return jsonify({"error": "Snapshot not found"}), 404
+    return jsonify({"success": True, "id": snapshot_id})
+
+
+@api.route("/snapshots/bulk-delete", methods=["DELETE"])
+def bulk_delete_snapshots():
+    """DELETE /api/snapshots/bulk-delete — bulk soft-delete.
+    Body: {"ids": [1, 2, 3]}
+    """
+    body = request.get_json(silent=True) or {}
+    ids = body.get("ids", [])
+    if not ids or not isinstance(ids, list):
+        return jsonify({"error": "'ids' list is required"}), 400
+    count = database.db.bulk_delete_snapshots([int(i) for i in ids])
+    return jsonify({"success": True, "deleted": count})
+
+
+# =====================================================
+# SERVE SNAPSHOT IMAGES
+# =====================================================
+@api.route("/snapshots/<path:filename>")
+def serve_snapshot(filename):
+    snapshot_dir = config.SNAPSHOT_FOLDER
+    return send_from_directory(snapshot_dir, filename)
+
+
+# =====================================================
+# NOTIFICATIONS — Phase 6
+# =====================================================
+
+@api.route("/notifications", methods=["GET"])
+def get_notifications():
+    """GET /api/notifications — return recent notifications with unread count."""
+    limit = int(request.args.get("limit", 50))
+    notifs = notif_svc.get_notifications(limit=limit)
+    unread = notif_svc.get_unread_count()
+    return jsonify({"notifications": notifs, "unread_count": unread})
+
+
+@api.route("/notifications/read-all", methods=["POST"])
+def mark_all_notifications_read():
+    """POST /api/notifications/read-all — mark all notifications as read."""
+    count = notif_svc.mark_all_read()
+    return jsonify({"success": True, "marked": count})
+
+
+@api.route("/notifications/<int:notif_id>/read", methods=["PATCH"])
+def mark_notification_read(notif_id):
+    """PATCH /api/notifications/<id>/read — mark single notification read."""
+    ok = notif_svc.mark_read(notif_id)
+    if not ok:
+        return jsonify({"error": "Notification not found"}), 404
+    return jsonify({"success": True, "id": notif_id})
+
+
+# =====================================================
+# GLOBAL SEARCH — Phase 6
+# GET /api/search?q=<query>
+# =====================================================
+
+@api.route("/search")
+def global_search():
+    """GET /api/search?q=query — search events and cameras."""
+    q = request.args.get("q", "").strip()
+    if not q or len(q) < 2:
+        return jsonify({"events": [], "cameras": [], "snapshots": []})
+    results = database.db.global_search(q, limit=15)
+    return jsonify(results)
 
 
 # =====================================================
@@ -137,6 +368,9 @@ def update_settings():
     unknown = [k for k, ok in results.items() if not ok]
     if unknown:
         return jsonify({"error": f"Unknown settings key(s): {unknown}"}), 400
+
+    # Fire settings notification
+    notif_svc.notify_settings_changed(list(results.keys()))
 
     return jsonify({"success": True, "updated": list(results.keys())})
 
@@ -169,15 +403,6 @@ def reset_settings():
     """Reset all settings to their factory defaults."""
     settings_svc.reset()
     return jsonify({"success": True, "settings": settings_svc.get_all()})
-
-
-# =====================================================
-# SERVE SNAPSHOT IMAGES
-# =====================================================
-@api.route("/snapshots/<path:filename>")
-def serve_snapshot(filename):
-    snapshot_dir = config.SNAPSHOT_FOLDER
-    return send_from_directory(snapshot_dir, filename)
 
 
 # =====================================================
@@ -252,6 +477,39 @@ def toggle_camera(camera_id):
     if cam is None:
         return jsonify({"error": "Camera not found"}), 404
     return jsonify(cam)
+
+
+# =====================================================
+# CAMERA DIAGNOSTICS — Phase 6
+# GET /api/camera/<id>/diagnostics
+# =====================================================
+
+@api.route("/camera/<int:camera_id>/diagnostics")
+def camera_diagnostics(camera_id):
+    """GET /api/camera/<id>/diagnostics — detailed camera health."""
+    cam = cameras_svc.get_camera(camera_id)
+    if cam is None:
+        return jsonify({"error": "Camera not found"}), 404
+    diag = monitoring_svc.get_camera_diagnostics(camera_id, registry=registry)
+    return jsonify({**cam, "diagnostics": diag})
+
+
+# =====================================================
+# CAMERA RESTART — Phase 6
+# POST /api/camera/<id>/restart
+# =====================================================
+
+@api.route("/camera/<int:camera_id>/restart", methods=["POST"])
+def restart_camera(camera_id):
+    """POST /api/camera/<id>/restart — restart camera stream."""
+    cam = cameras_svc.get_camera(camera_id)
+    if cam is None:
+        return jsonify({"error": "Camera not found"}), 404
+    try:
+        registry.restart_stream(camera_id, cam["source"])
+        return jsonify({"success": True, "id": camera_id})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 # =====================================================
