@@ -9,7 +9,7 @@ import SystemStatusPanel from "../components/SystemStatusPanel";
 import AIPerformancePanel from "../components/AIPerformancePanel";
 import ActivityFeed from "../components/ActivityFeed";
 
-import { getEvents, getLatestThreat, getCameras, getStorage } from "../api/api";
+import { getEvents, getFilteredEvents, getLatestThreat, getCameras, getStorage } from "../api/api";
 
 const CIRCUMFERENCE = 2 * Math.PI * 52;
 const POLL_INTERVAL_MS = 2000;
@@ -81,14 +81,15 @@ export default function Dashboard() {
 
   const loadDashboard = useCallback(async () => {
     try {
-      const [camerasData, eventsData, threatData, storageData] = await Promise.all([
+      const today = new Date().toISOString().slice(0, 10);
+      const [camerasData, eventsRes, threatData, storageData] = await Promise.all([
         getCameras(),
-        getEvents(),
+        getFilteredEvents({ date_from: today, date_to: today, per_page: 500 }),
         getLatestThreat(),
         getStorage(),
       ]);
       setCameras(camerasData);
-      setEvents(eventsData);
+      setEvents(eventsRes.events ?? []);
       setLatestThreat(threatData);
       setStorage(storageData);
       setError(null);
@@ -225,32 +226,38 @@ export default function Dashboard() {
         </div>
 
         {/* Timeline */}
-        <div className="bg-card border border-border rounded-xl p-4 h-28 flex flex-col shrink-0">
-          <h3 className="text-[11px] font-mono uppercase text-muted-foreground mb-3 tracking-widest">
-            Event Timeline (Today)
-          </h3>
-          <div className="relative flex-1 flex items-center">
-            <div className="absolute left-0 right-0 h-[1px] bg-border" />
+        <div className="bg-card border border-border rounded-xl p-4 shrink-0" style={{ height: '7rem' }}>
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-[11px] font-mono uppercase text-muted-foreground tracking-widest">
+              Event Timeline (Today)
+            </h3>
+            <span className="text-[10px] font-mono text-primary">{events.length} events</span>
+          </div>
+          <div className="relative" style={{ height: '3.5rem' }}>
+            {/* Baseline */}
+            <div className="absolute left-0 right-0 h-[1px] bg-border" style={{ top: '40%' }} />
+            {/* Hour ticks */}
             {[0, 4, 8, 12, 16, 20, 24].map((h) => (
               <div
                 key={h}
                 className="absolute flex flex-col items-center"
-                style={{ left: `${(h / 24) * 100}%`, transform: "translateX(-50%)" }}
+                style={{ left: `${(h / 24) * 100}%`, transform: "translateX(-50%)", top: '40%' }}
               >
-                <div className="w-[1px] h-2 bg-muted-foreground/40 mb-1" />
-                <span className="text-[9px] font-mono text-muted-foreground">
-                  {String(h).padStart(2, "0")}:00
+                <div className="w-[1px] h-2 bg-muted-foreground/40" />
+                <span className="text-[9px] font-mono text-muted-foreground mt-0.5">
+                  {String(h === 24 ? 0 : h).padStart(2, "0")}
                 </span>
               </div>
             ))}
+            {/* Event markers */}
             {events.map((evt) => {
-              const timeParts = (evt.time || "").split(":").map(Number);
-              const h = timeParts[0] || 0;
-              const m = timeParts[1] || 0;
-              const pos = ((h + m / 60) / 24) * 100;
+              const parts = (evt.time || "").split(":").map(Number);
+              const h = isNaN(parts[0]) ? 0 : parts[0];
+              const m = isNaN(parts[1]) ? 0 : parts[1];
+              const pos = Math.min(((h + m / 60) / 24) * 100, 99.5);
               const color =
                 evt.severity === "critical"
-                  ? "bg-red-500 shadow-[0_0_8px_rgba(255,59,48,0.9)]"
+                  ? "bg-red-500 shadow-[0_0_6px_rgba(255,59,48,0.9)]"
                   : evt.severity === "high"
                   ? "bg-orange-400"
                   : evt.severity === "medium"
@@ -259,9 +266,15 @@ export default function Dashboard() {
               return (
                 <div
                   key={evt.id}
-                  title={`${evt.time} — ${evt.threat}`}
-                  className={`absolute w-1.5 h-4 rounded-full cursor-pointer hover:scale-150 transition-transform ${color}`}
-                  style={{ left: `${pos}%`, transform: "translateX(-50%)" }}
+                  title={`${evt.time} — ${evt.threat} [${evt.camera}]`}
+                  className={`absolute rounded-full cursor-pointer hover:scale-150 transition-transform ${color}`}
+                  style={{
+                    left: `${pos}%`,
+                    top: 'calc(40% - 6px)',
+                    width: '7px',
+                    height: '14px',
+                    transform: 'translateX(-50%)',
+                  }}
                 />
               );
             })}

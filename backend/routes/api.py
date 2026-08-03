@@ -190,7 +190,12 @@ def update_event_notes(event_id):
 # =====================================================
 @api.route("/statistics")
 def statistics():
+    from datetime import datetime as _dt
     all_events = database.get_all_events()
+
+    # Initialize 24-hour buckets (one per hour 0-23)
+    hourly = {h: 0 for h in range(24)}
+    camera_counts = {}
 
     stats = {
         "total_events": len(all_events),
@@ -199,10 +204,16 @@ def statistics():
         "medium": 0,
         "low": 0,
         "classes": {},
+        "hourly": [],
+        "camera_activity": [],
     }
 
+    today_str = _dt.now().strftime("%Y-%m-%d")
+
     for event in all_events:
-        class_name = event["class_name"]
+        class_name = event.get("class_name") or "unknown"
+        timestamp = event.get("timestamp") or ""
+        cam_name = event.get("camera_name") or "Unknown"
 
         # Count each detected class
         stats["classes"][class_name] = stats["classes"].get(class_name, 0) + 1
@@ -214,6 +225,31 @@ def statistics():
             stats["high"] += 1
         else:
             stats["low"] += 1
+
+        # Hourly bucketing — only count today's events
+        if timestamp.startswith(today_str):
+            try:
+                time_part = timestamp.split(" ")[-1] if " " in timestamp else timestamp.split("T")[-1]
+                hour = int(time_part.split(":")[0])
+                if 0 <= hour <= 23:
+                    hourly[hour] += 1
+            except (ValueError, IndexError):
+                pass
+
+        # Camera activity counts (all events, not just today)
+        camera_counts[cam_name] = camera_counts.get(cam_name, 0) + 1
+
+    # Build hourly list
+    stats["hourly"] = [{"hour": h, "count": hourly[h]} for h in range(24)]
+
+    # Build camera activity (percentage of total events)
+    total = len(all_events) or 1
+    stats["camera_activity"] = sorted(
+        [{"name": name, "count": count, "pct": round((count / total) * 100, 1)}
+         for name, count in camera_counts.items()],
+        key=lambda x: x["count"],
+        reverse=True,
+    )
 
     return jsonify(stats)
 

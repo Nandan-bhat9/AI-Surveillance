@@ -121,13 +121,22 @@ export default memo(function SystemStatusPanel() {
           value={`${status.disk_used_gb}/${status.disk_total_gb} GB`}
         />
         {status.gpu_vram_total > 0 && (
-          <MetricRow
-            icon={Zap}
-            label="VRAM"
-            pct={status.gpu_pct}
-            value={`${status.gpu_vram_used}/${status.gpu_vram_total} MB`}
-            color="bg-purple-500"
-          />
+          <>
+            <MetricRow
+              icon={Zap}
+              label="VRAM"
+              pct={status.gpu_pct}
+              value={`${status.gpu_vram_used}/${status.gpu_vram_total} MB`}
+              color="bg-purple-500"
+            />
+            <MetricRow
+              icon={Activity}
+              label="GPU"
+              pct={status.gpu_util_pct ?? 0}
+              value={`${status.gpu_util_pct ?? 0}%`}
+              color="bg-violet-400"
+            />
+          </>
         )}
       </div>
 

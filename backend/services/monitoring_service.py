@@ -40,6 +40,43 @@ class MonitoringService:
     def __init__(self):
         self._db_path = os.path.join(ROOT_DIR, "events.db")
         self._start_time = time.time()
+        self._cpu_cache = 0.0
+        self._gpu_util_cache = 0.0
+
+        # Background thread: sample CPU + GPU every 1 s so endpoints never block
+        import threading
+
+        if _HAS_PSUTIL:
+            # Prime the CPU counter (first call always returns 0.0)
+            psutil.cpu_percent(interval=None)
+
+        def _sampler_loop():
+            while True:
+                # CPU
+                if _HAS_PSUTIL:
+                    try:
+                        self._cpu_cache = round(psutil.cpu_percent(interval=1.0), 1)
+                    except Exception:
+                        time.sleep(1)
+                else:
+                    time.sleep(1)
+
+                # GPU compute utilisation via nvidia-smi
+                try:
+                    import subprocess
+                    result = subprocess.run(
+                        ["nvidia-smi",
+                         "--query-gpu=utilization.gpu",
+                         "--format=csv,noheader,nounits"],
+                        capture_output=True, text=True, timeout=2
+                    )
+                    val = result.stdout.strip().split("\n")[0].strip()
+                    self._gpu_util_cache = float(val) if val else 0.0
+                except Exception:
+                    self._gpu_util_cache = 0.0
+
+        t = threading.Thread(target=_sampler_loop, daemon=True, name="hw-sampler")
+        t.start()
 
     # ------------------------------------------------------------------
     # System Status
@@ -59,7 +96,8 @@ class MonitoringService:
         return {
             "ai_model":      self._model_status(),
             "gpu_name":      gpu["name"],
-            "gpu_pct":       gpu["pct"],
+            "gpu_pct":       gpu["pct"],         # VRAM usage %
+            "gpu_util_pct":  round(self._gpu_util_cache, 1),  # Compute utilisation %
             "gpu_vram_used": gpu["vram_used_mb"],
             "gpu_vram_total":gpu["vram_total_mb"],
             "cpu_pct":       cpu_pct,
@@ -168,9 +206,7 @@ class MonitoringService:
     # ------------------------------------------------------------------
 
     def _cpu(self):
-        if _HAS_PSUTIL:
-            return round(psutil.cpu_percent(interval=None), 1)
-        return 0.0
+        return self._cpu_cache
 
     def _ram(self):
         if _HAS_PSUTIL:
