@@ -10,6 +10,9 @@ from datetime import datetime
 import config
 from utils.logger import logger
 
+# AlertService is imported lazily inside process() so a missing optional
+# dependency (twilio, pygame, etc.) never prevents the module from loading.
+
 
 class EventManager:
 
@@ -17,6 +20,7 @@ class EventManager:
         self.database = database
         self.snapshot_manager = snapshot_manager
         self.last_saved = None
+        self._alert = None  # lazily initialised on first CRITICAL/HIGH event
 
     def process(self, frame, detections):
         """Process detections, save snapshot, and log event to database."""
@@ -52,5 +56,22 @@ class EventManager:
                 f"Object={detection.class_name} | "
                 f"Confidence={detection.confidence:.2f} | Camera=Camera 1"
             )
+
+            # ── Dispatch real-world alerts (email / SMS / call / sound) ──────
+            # Wrapped in try/except so any alert failure never stalls the
+            # camera or detection loop.
+            try:
+                from backend.services.alert_service import AlertService
+                if self._alert is None:
+                    self._alert = AlertService()
+                self._alert.dispatch(
+                    threat_level=threat,
+                    class_name=detection.class_name,
+                    camera="Camera 1",
+                    confidence=detection.confidence,
+                    snapshot_path=image_path,
+                )
+            except Exception as exc:
+                logger.warning(f"[AlertService] Alert dispatch skipped: {exc}")
 
             self.last_saved = current
