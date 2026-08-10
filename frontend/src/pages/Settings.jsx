@@ -10,8 +10,10 @@ import {
   XCircle,
   Loader2,
   ChevronRight,
+  Trash2,
+  AlertTriangle,
 } from "lucide-react";
-import { getSettings, updateSettings, resetSettings } from "../api/api";
+import { getSettings, updateSettings, resetSettings, factoryReset } from "../api/api";
 
 // ─── Tabs ────────────────────────────────────────────────────────────────────
 const TABS = [
@@ -394,6 +396,26 @@ export default function Settings() {
     }
   }
 
+  // ── Factory Reset ───────────────────────────────────────────────────────────
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  async function handleFactoryReset() {
+    try {
+      setResetting(true);
+      const result = await factoryReset();
+      setConfirmReset(false);
+      showToast(
+        "ok",
+        `Cleared: ${result.events_deleted} events, ${result.files_deleted} snapshot files.`
+      );
+    } catch {
+      showToast("err", "Factory reset failed.");
+    } finally {
+      setResetting(false);
+    }
+  }
+
   // ── Render ───────────────────────────────────────────────────────────────
   const ActivePanel =
     activeTab === "detection"     ? DetectionTab :
@@ -402,6 +424,66 @@ export default function Settings() {
                                     DisplayTab;
 
   return (
+    <>
+      {/* ── Factory Reset Confirmation Modal ── */}
+      {confirmReset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          {/* Backdrop */}
+          <div
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            onClick={() => !resetting && setConfirmReset(false)}
+          />
+          {/* Dialog */}
+          <div className="relative z-10 bg-card border border-red-500/40 rounded-2xl p-6 w-full max-w-md shadow-[0_0_40px_rgba(239,68,68,0.2)]">
+            {/* Icon + title */}
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-red-400" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold font-mono uppercase tracking-widest text-foreground">
+                  Factory Reset
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">This action cannot be undone</p>
+              </div>
+            </div>
+
+            {/* Warning body */}
+            <div className="bg-red-950/30 border border-red-500/20 rounded-xl p-4 mb-6 space-y-2">
+              <p className="text-sm text-red-300 font-medium">The following will be permanently deleted:</p>
+              <ul className="text-xs text-red-200/80 space-y-1 list-none">
+                <li className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />All detection events &amp; logs</li>
+                <li className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />All snapshot image files on disk</li>
+                <li className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />All notifications</li>
+              </ul>
+              <p className="text-xs text-muted-foreground pt-1">Cameras and settings are <span className="text-emerald-400 font-medium">kept</span>.</p>
+            </div>
+
+            {/* Actions */}
+            <div className="flex gap-3">
+              <button
+                onClick={() => setConfirmReset(false)}
+                disabled={resetting}
+                className="flex-1 px-4 py-2.5 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors cursor-pointer disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleFactoryReset}
+                disabled={resetting}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-bold font-mono uppercase tracking-wider transition-colors shadow-[0_0_20px_rgba(239,68,68,0.3)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {resetting ? (
+                  <><Loader2 className="w-4 h-4 animate-spin" /> Clearing…</>
+                ) : (
+                  <><Trash2 className="w-4 h-4" /> Confirm Reset</>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     <div className="flex flex-col h-full max-w-5xl mx-auto">
       {/* Header */}
       <div className="shrink-0 mb-8">
@@ -444,6 +526,16 @@ export default function Settings() {
           >
             <RotateCcw className="w-4 h-4 shrink-0" />
             Reset Defaults
+          </button>
+
+          {/* Factory Reset button in sidebar */}
+          <button
+            onClick={() => setConfirmReset(true)}
+            disabled={saving || loading || resetting}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all cursor-pointer border border-red-500/30 text-red-400/80 hover:bg-red-500/10 hover:border-red-400 hover:text-red-300 disabled:opacity-40"
+          >
+            <Trash2 className="w-4 h-4 shrink-0" />
+            Clear All Data
           </button>
         </div>
 
@@ -497,5 +589,6 @@ export default function Settings() {
         </div>
       </div>
     </div>
+    </>
   );
 }

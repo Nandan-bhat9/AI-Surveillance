@@ -14,4 +14,4 @@ class FireDetector(BaseDetector):
             "models",
             "fire.pt"
         )
-        super().__init__(model_path)
+        super().__init__(model_path, name="Fire Detector")

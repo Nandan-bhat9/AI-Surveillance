@@ -5,8 +5,6 @@ Sends real alerts when critical/high threats are detected.
 
 Channels supported:
   - Email         (SMTP / Gmail)
-  - SMS           (Twilio)
-  - Phone Call    (Twilio Voice)
   - Sound         (local audio playback)
   - Dashboard     (in-app notification — handled by existing NotificationService)
 
@@ -50,12 +48,6 @@ except ImportError:
     _EMAIL_AVAILABLE = False
 
 try:
-    from twilio.rest import Client as TwilioClient
-    _TWILIO_AVAILABLE = True
-except ImportError:
-    _TWILIO_AVAILABLE = False
-
-try:
     import pygame
     _PYGAME_AVAILABLE = True
 except ImportError:
@@ -95,14 +87,6 @@ class AlertService:
         email_from: str | None = None,
         email_to: str | None = None,           # comma-separated list
 
-        # Twilio SMS + Voice
-        twilio_enabled: bool | None = None,
-        twilio_account_sid: str | None = None,
-        twilio_auth_token: str | None = None,
-        twilio_from_number: str | None = None,
-        sms_to: str | None = None,             # comma-separated list
-        call_to: str | None = None,            # comma-separated list
-
         # Sound
         sound_enabled: bool | None = None,
         sound_critical: str | None = None,     # path to .wav/.mp3
@@ -132,14 +116,6 @@ class AlertService:
         self.email_from      = email_from      or _env("ALERT_EMAIL_FROM", self.smtp_user)
         self.email_to        = [e.strip() for e in (email_to or _env("ALERT_EMAIL_TO", "")).split(",") if e.strip()]
 
-        # ── Twilio ─────────────────────────────────────────────────────────
-        self.twilio_enabled       = twilio_enabled       if twilio_enabled       is not None else _env("ALERT_TWILIO_ENABLED", "false").lower() == "true"
-        self.twilio_account_sid   = twilio_account_sid   or _env("TWILIO_ACCOUNT_SID", "")
-        self.twilio_auth_token    = twilio_auth_token    or _env("TWILIO_AUTH_TOKEN", "")
-        self.twilio_from_number   = twilio_from_number   or _env("TWILIO_FROM_NUMBER", "")
-        self.sms_to               = [n.strip() for n in (sms_to  or _env("ALERT_SMS_TO", "")).split(",") if n.strip()]
-        self.call_to              = [n.strip() for n in (call_to or _env("ALERT_CALL_TO", "")).split(",") if n.strip()]
-
         # ── Sound ──────────────────────────────────────────────────────────
         self.sound_enabled   = sound_enabled   if sound_enabled   is not None else _env("ALERT_SOUND_ENABLED", "true").lower() == "true"
         self.sound_critical  = sound_critical  or _env("ALERT_SOUND_CRITICAL",  os.path.join(ROOT_DIR, "assets", "alert_critical.wav"))
@@ -164,7 +140,7 @@ class AlertService:
                 logger.warning(f"[Alert] pygame mixer init failed: {exc}")
 
         logger.info("[Alert] AlertService initialised. channels="
-                    f"email={self.email_enabled}, twilio={self.twilio_enabled}, "
+                    f"email={self.email_enabled}, "
                     f"sound={self.sound_enabled}")
 
     # ─────────────────────────────────────────────────────────────────────
@@ -214,10 +190,6 @@ class AlertService:
         threads = []
         if self.email_enabled:
             threads.append(threading.Thread(target=self._send_email,    args=(ctx,), daemon=True))
-        if self.twilio_enabled and self.sms_to:
-            threads.append(threading.Thread(target=self._send_sms,      args=(ctx,), daemon=True))
-        if self.twilio_enabled and self.call_to:
-            threads.append(threading.Thread(target=self._send_call,     args=(ctx,), daemon=True))
         if self.sound_enabled:
             threads.append(threading.Thread(target=self._play_sound,    args=(ctx,), daemon=True))
 
@@ -270,67 +242,6 @@ class AlertService:
 
         except Exception as exc:
             logger.error(f"[Alert][Email] FAILED: {exc}")
-
-    def _send_sms(self, ctx: "AlertContext"):
-        """Send SMS via Twilio to all configured numbers."""
-        if not _TWILIO_AVAILABLE:
-            logger.error("[Alert][SMS] twilio package not installed. pip install twilio")
-            return
-        if not self.twilio_account_sid or not self.twilio_auth_token:
-            logger.error("[Alert][SMS] Twilio credentials not configured.")
-            return
-
-        body = (
-            f"🚨 KAVACH ALERT\n"
-            f"Threat: {ctx.threat_level}\n"
-            f"Object: {ctx.class_name}\n"
-            f"Camera: {ctx.camera}\n"
-            f"Confidence: {ctx.confidence:.0%}\n"
-            f"Time: {ctx.timestamp}"
-        )
-
-        try:
-            client = TwilioClient(self.twilio_account_sid, self.twilio_auth_token)
-            for number in self.sms_to:
-                msg = client.messages.create(
-                    body=body,
-                    from_=self.twilio_from_number,
-                    to=number,
-                )
-                logger.info(f"[Alert][SMS] Sent to {number} — SID: {msg.sid}")
-        except Exception as exc:
-            logger.error(f"[Alert][SMS] FAILED: {exc}")
-
-    def _send_call(self, ctx: "AlertContext"):
-        """Trigger an automated voice call via Twilio."""
-        if not _TWILIO_AVAILABLE:
-            logger.error("[Alert][Call] twilio package not installed. pip install twilio")
-            return
-        if not self.twilio_account_sid or not self.twilio_auth_token:
-            logger.error("[Alert][Call] Twilio credentials not configured.")
-            return
-
-        import urllib.parse
-        message_text = (
-            f"KAVACH Security Alert. "
-            f"{ctx.threat_level} threat detected. "
-            f"{ctx.class_name} detected on {ctx.camera}. "
-            f"Confidence {int(ctx.confidence * 100)} percent. "
-            f"Please check your surveillance dashboard immediately."
-        )
-        twimlet_url = f"http://twimlets.com/message?Message%5B0%5D={urllib.parse.quote(message_text)}"
-
-        try:
-            client = TwilioClient(self.twilio_account_sid, self.twilio_auth_token)
-            for number in self.call_to:
-                call = client.calls.create(
-                    url=twimlet_url,
-                    from_=self.twilio_from_number,
-                    to=number,
-                )
-                logger.info(f"[Alert][Call] Call initiated to {number} — SID: {call.sid}")
-        except Exception as exc:
-            logger.error(f"[Alert][Call] FAILED: {exc}")
 
     def _play_sound(self, ctx: "AlertContext"):
         """Play a local alert sound using pygame."""

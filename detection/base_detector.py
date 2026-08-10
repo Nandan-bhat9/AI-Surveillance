@@ -4,6 +4,7 @@ Base Detector Abstract Wrapper
 Encapsulates YOLO model inference, hardware acceleration, and output formatting.
 """
 
+import os
 import time
 from ultralytics import YOLO
 
@@ -13,7 +14,15 @@ from detection.detection import Detection
 
 class BaseDetector:
 
-    def __init__(self, model_path):
+    def __init__(self, model_path, name=None):
+        self.model_path = model_path
+        if name:
+            self.name = name
+        else:
+            filename = os.path.basename(model_path)
+            base_name = os.path.splitext(filename)[0]
+            self.name = base_name.replace("_", " ").title() + " Detector"
+
         self.model = YOLO(model_path)
         self.model.to(config.DEVICE)
         self.class_names = self.model.names

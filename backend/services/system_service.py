@@ -42,24 +42,22 @@ class SystemService:
 
             gpu_name = torch.cuda.get_device_name(0)
 
+        models_dir = os.path.join(ROOT_DIR, "models")
+        models_list = []
+        if os.path.exists(models_dir):
+            for f in os.listdir(models_dir):
+                if f.endswith(".pt"):
+                    name = os.path.splitext(f)[0].replace("_", " ").title() + " Detector"
+                    models_list.append(name)
+
+        if not models_list:
+            models_list = ["Weapon Detector", "Fire Detector"]
+
         return {
-
             "status": "online",
-
             "device": config.DEVICE,
-
             "gpu": gpu_name,
-
             "database": database_status,
-
             "camera_count": 1,
-
-            "models": [
-
-                "Weapon Detector",
-
-                "Fire Detector"
-
-            ]
-
+            "models": models_list
         }

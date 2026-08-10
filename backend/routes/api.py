@@ -62,6 +62,74 @@ def system_status():
 
 
 # =====================================================
+# FACTORY RESET — wipe all events, snapshots, notifs
+# POST /api/system/factory-reset
+# =====================================================
+
+@api.route("/system/factory-reset", methods=["POST"])
+def factory_reset():
+    """
+    POST /api/system/factory-reset
+    Deletes ALL detection events, snapshot files, and notifications.
+    Camera list and settings are preserved.
+    """
+    try:
+        snapshot_folder = getattr(config, "SNAPSHOT_FOLDER", None)
+        summary = database.db.factory_reset(snapshot_folder=snapshot_folder)
+        notif_svc.notify_settings_changed(["factory_reset"])
+        return jsonify({"success": True, **summary})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+# =====================================================
+# AI MODELS MANAGEMENT
+# GET /api/models
+# =====================================================
+
+@api.route("/models", methods=["GET"])
+def get_models():
+    """List all AI models available in the models/ folder and active in pipeline."""
+    models_dir = os.path.join(ROOT_DIR, "models")
+    models_info = []
+
+    # Get active detectors from detection manager if available
+    pipeline_models = []
+    try:
+        from detection.detection_manager import DetectionManager
+        dm = DetectionManager(auto_discover=True)
+        pipeline_models = dm.get_loaded_models()
+    except Exception:
+        pass
+
+    if os.path.exists(models_dir):
+        for fname in os.listdir(models_dir):
+            if fname.endswith(".pt"):
+                fpath = os.path.join(models_dir, fname)
+                size_mb = round(os.path.getsize(fpath) / (1024 * 1024), 2)
+                name = os.path.splitext(fname)[0].replace("_", " ").title() + " Model"
+
+                # Match with pipeline models if available
+                classes = []
+                for pm in pipeline_models:
+                    if pm.get("filename") == fname:
+                        classes = pm.get("classes", [])
+                        break
+
+                models_info.append({
+                    "name": name,
+                    "filename": fname,
+                    "path": fpath,
+                    "size_mb": size_mb,
+                    "classes": classes,
+                    "device": config.DEVICE,
+                    "status": "Active"
+                })
+
+    return jsonify({"models": models_info, "count": len(models_info)})
+
+
+# =====================================================
 # PERFORMANCE METRICS — Phase 6
 # GET /api/performance
 # =====================================================

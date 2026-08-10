@@ -3,7 +3,6 @@ import { motion } from "framer-motion";
 import {
   BarChart3,
   Activity,
-  Target,
   ShieldAlert,
   RefreshCw,
   AlertCircle,
@@ -45,16 +44,11 @@ export default function Analytics() {
     const onlineCount     = camerasData.filter((c) => c.status === "online").length;
     const totalCameras    = camerasData.length;
     const threatsDetected = (statsData.critical ?? 0) + (statsData.high ?? 0);
-    const resolved =
-      totalEvents > 0
-        ? Math.round(((totalEvents - threatsDetected) / totalEvents) * 100 * 10) / 10
-        : 100;
 
     return [
       { label: "Total Events", value: totalEvents.toLocaleString(), icon: Activity, color: "text-primary", delay: 0 },
       { label: "Active Cameras", value: `${onlineCount} / ${totalCameras}`, icon: BarChart3, color: "text-green-400", delay: 0.1 },
       { label: "Threats Detected", value: String(threatsDetected), icon: ShieldAlert, color: "text-red-400", delay: 0.2 },
-      { label: "Resolution Rate", value: `${resolved}%`, icon: Target, color: "text-yellow-400", delay: 0.3 },
     ];
   }, [statsData, camerasData]);
 
@@ -75,30 +69,6 @@ export default function Analytics() {
     const maxValComputed = Math.max(...buckets.map((d) => d.val), 1);
     return { hourly: buckets, maxVal: maxValComputed };
   }, [statsData]);
-
-  // ── Camera Activity Score ───────────────────────────────────────────────────
-  // Uses camera_activity from statistics (already computed from ALL events)
-  // Merges with current camera list so every registered camera appears
-  const camActivity = useMemo(() => {
-    // Build a count map from all events (keyed by camera name)
-    const countMap = {};
-    (statsData?.camera_activity ?? []).forEach(({ name, count }) => {
-      countMap[name] = count ?? 0;
-    });
-
-    // Only include currently registered cameras — ignore stale historic names
-    const result = camerasData.map((cam) => ({
-      name: cam.name,
-      count: countMap[cam.name] ?? 0,
-    }));
-
-    // Normalize relative to the most active camera so bars are meaningful
-    const maxCount = Math.max(...result.map((c) => c.count), 1);
-    return result
-      .map((c) => ({ ...c, act: Math.round((c.count / maxCount) * 100) }))
-      .sort((a, b) => b.act - a.act)
-      .slice(0, 5);
-  }, [statsData, camerasData]);
 
   // ── Detected Classes breakdown ──────────────────────────────────────────────
   const classBreakdown = useMemo(() => {
@@ -243,52 +213,6 @@ export default function Analytics() {
             {/* Right column */}
             <div className="flex flex-col gap-6">
 
-              {/* ── Camera Activity Score ── */}
-              <div className="bg-card border border-border rounded-xl p-6 flex flex-col flex-1">
-                <div className="flex items-center justify-between mb-6">
-                  <h3 className="text-sm font-mono uppercase tracking-widest text-foreground">
-                    Camera Activity Score
-                  </h3>
-                  <span className="text-[10px] font-mono text-muted-foreground">
-                    Relative activity
-                  </span>
-                </div>
-                <div className="flex-1 flex flex-col justify-between gap-4">
-                  {camActivity.length === 0 && (
-                    <p className="text-xs text-muted-foreground font-mono uppercase tracking-widest text-center py-4">
-                      No data
-                    </p>
-                  )}
-                  {camActivity.map((cam, i) => (
-                    <div key={i} className="space-y-1.5">
-                      <div className="flex justify-between text-xs">
-                        <span className="font-medium text-foreground truncate pr-2">
-                          {cam.name}
-                        </span>
-                        <span className="font-mono text-muted-foreground shrink-0">
-                          {cam.count} event{cam.count !== 1 ? "s" : ""}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full bg-background rounded-full overflow-hidden border border-border">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${cam.act}%` }}
-                          transition={{ duration: 1, delay: i * 0.1, ease: "easeOut" }}
-                          className={`h-full rounded-full ${
-                            cam.act > 60
-                              ? "bg-primary"
-                              : cam.act > 30
-                              ? "bg-yellow-400"
-                              : cam.act > 0
-                              ? "bg-muted-foreground"
-                              : "bg-muted/30"
-                          }`}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
 
               {/* ── Detected Classes ── */}
               {classBreakdown.length > 0 && (

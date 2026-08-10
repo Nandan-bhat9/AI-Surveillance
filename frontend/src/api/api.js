@@ -401,3 +401,25 @@ export async function resetSettings() {
   const { data } = await API.post("/settings/reset");
   return data.settings; // returns the full settings dict after reset
 }
+
+// -----------------------------------------------
+// FACTORY RESET
+// POST /api/system/factory-reset
+// -----------------------------------------------
+
+/** Wipe ALL events, snapshots (files + DB) and notifications for a fresh start. */
+export async function factoryReset() {
+  const { data } = await API.post("/system/factory-reset");
+  return data; // { success, events_deleted, snapshots_deleted, files_deleted, notifications_deleted }
+}
+
+// -----------------------------------------------
+// AI MODELS
+// GET /api/models
+// -----------------------------------------------
+
+/** GET /api/models → returns list of active/discovered YOLO models */
+export async function getModels() {
+  const { data } = await API.get("/models");
+  return data;
+}

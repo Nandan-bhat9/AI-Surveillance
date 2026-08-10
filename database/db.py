@@ -717,6 +717,59 @@ class DatabaseManager:
 
         return results
 
+    def factory_reset(self, snapshot_folder: str | None = None) -> dict:
+        """
+        Wipe all detections, snapshots (DB rows + files on disk), and
+        notifications, then re-seed the default camera and settings.
+
+        Returns a summary dict with counts of what was deleted.
+        """
+        import shutil
+
+        summary = {"events_deleted": 0, "snapshots_deleted": 0, "files_deleted": 0, "notifications_deleted": 0}
+
+        # 1. Collect snapshot file paths before wiping
+        file_paths = []
+        with self._lock:
+            cur = self._cursor()
+            cur.execute("SELECT image_path FROM detections WHERE image_path IS NOT NULL AND image_path != ''")
+            file_paths = [row[0] for row in cur.fetchall()]
+
+        # 2. Wipe event/snapshot/notification rows
+        with self._lock:
+            cur = self._cursor()
+            cur.execute("SELECT COUNT(*) FROM detections"); summary["events_deleted"] = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM detections WHERE image_path IS NOT NULL AND image_path != ''"); summary["snapshots_deleted"] = cur.fetchone()[0]
+            cur.execute("SELECT COUNT(*) FROM notifications"); summary["notifications_deleted"] = cur.fetchone()[0]
+
+            cur.execute("DELETE FROM detections")
+            cur.execute("DELETE FROM notifications")
+            self.connection.commit()
+
+        # 3. Delete snapshot image files from disk
+        deleted_files = 0
+        for fp in file_paths:
+            if fp and os.path.isfile(fp):
+                try:
+                    os.remove(fp)
+                    deleted_files += 1
+                except OSError:
+                    pass
+
+        # Also wipe the entire snapshot folder if provided (catches orphaned files)
+        if snapshot_folder and os.path.isdir(snapshot_folder):
+            for fname in os.listdir(snapshot_folder):
+                fpath = os.path.join(snapshot_folder, fname)
+                if os.path.isfile(fpath):
+                    try:
+                        os.remove(fpath)
+                        deleted_files += 1
+                    except OSError:
+                        pass
+
+        summary["files_deleted"] = deleted_files
+        return summary
+
     def close(self):
         """Close SQLite database connection."""
         self.connection.close()
