@@ -1,0 +1,14 @@
+# KAVACH - Violence Detection Standalone Prototype
+# Python 3.12 | CUDA 12.1
+
+# Core ML
+torch>=2.5.1
+torchvision>=0.20.1
+pytorchvideo>=0.1.5
+
+# Video processing
+opencv-python>=4.13.0
+
+# Utilities
+numpy
+pyyaml>=6.0.3

@@ -1,0 +1,31 @@
+# Model weights — too large for git (use Git LFS or store separately)
+models/
+
+# Test videos — not committed (download separately)
+videos/
+
+# Scratch / temporary diagnostic files
+scratch/
+
+# Result JSONs with per-video data — large, regeneratable
+results/cctv_dataset_eval_*.json
+results/diagnostic_*.json
+results/sensitivity_*.json
+
+# Keep: summary results CSVs, keyframe images, validation JSONs
+# (those are small and useful for reference)
+# results/fight_*.csv       ← included
+# results/normal_*.csv      ← included
+# results/validation_*.json ← included
+# results/test_results_*.json ← included
+# results/fight_keyframes/  ← included
+# results/normal_keyframes/ ← included
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/

@@ -1,0 +1,50 @@
+{
+  "timestamp": "2026-08-10T22:10:03.153830",
+  "device": "cuda",
+  "config": {
+    "num_frames": 16,
+    "frame_size": 224,
+    "threshold": 0.4,
+    "window_span_seconds": 2.0,
+    "window_stride_seconds": 1.0,
+    "sampling": "uniform",
+    "mean": [
+      0.45,
+      0.45,
+      0.45
+    ],
+    "std": [
+      0.225,
+      0.225,
+      0.225
+    ]
+  },
+  "results": [
+    {
+      "video": "fight.mp4",
+      "prediction": "VIOLENCE",
+      "max_violence": 0.9905444383621216,
+      "average_violence": 0.5337270438671112,
+      "violence_windows": 6,
+      "total_windows": 10,
+      "pct_violent": 60.0,
+      "average_latency_ms": 30.287809999754245,
+      "p50_latency_ms": 12.718150000182504,
+      "p95_latency_ms": 109.17454500031435,
+      "model_fps": 33.01658323953148
+    },
+    {
+      "video": "normal.mp4",
+      "prediction": "NON-VIOLENCE",
+      "max_violence": 0.004662247374653816,
+      "average_violence": 0.0018601535569663004,
+      "violence_windows": 0,
+      "total_windows": 12,
+      "pct_violent": 0.0,
+      "average_latency_ms": 15.087258333399708,
+      "p50_latency_ms": 15.286000000742206,
+      "p95_latency_ms": 18.604099999538448,
+      "model_fps": 66.28109480873876
+    }
+  ]
+}
