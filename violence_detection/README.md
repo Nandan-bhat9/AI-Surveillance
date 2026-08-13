@@ -37,6 +37,7 @@ clip = [frames[start + i] for i in indices]
 
 | Script | Purpose |
 |---|---|
+| `live_violence_detection.py` | **Live real-time detection** (Webcam / RTSP stream / video file) with HUD overlay |
 | `violence_test.py` | Main inference script — run on a folder of videos |
 | `violence_diagnostic.py` | Comprehensive per-window diagnostic with CSV/JSON/keyframe export |
 | `validate_model.py` | Multi-video validation with FPR/FNR and threshold sweep |
