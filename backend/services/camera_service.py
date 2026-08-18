@@ -28,6 +28,13 @@ class CameraService:
     def list_cameras(self):
         """Return all cameras from DB, enriched with live runtime state."""
         cameras = self.db.get_all_cameras()
+
+        # Fetch last violence detection per camera (last 5 min)
+        try:
+            violence_map = self.db.get_last_violence_per_camera(lookback_seconds=300)
+        except Exception:
+            violence_map = {}
+
         result = []
         for cam in cameras:
             stream = registry.get_stream(cam["id"])
@@ -37,6 +44,10 @@ class CameraService:
                 cam["fps"] = stream.fps_actual or cam["fps"]
                 if stream.resolution != "Unknown":
                     cam["resolution"] = stream.resolution
+
+            # Attach last violence detection (keyed by camera name)
+            cam["last_violence"] = violence_map.get(cam["name"], None)
+
             result.append(cam)
         return result
 

@@ -28,6 +28,26 @@ from utils.logger import logger
 from camera.stream import CameraStream
 
 
+def _detect_source_fps(source) -> float:
+    """
+    Quick-open a video source, read its FPS property, then close it.
+    Returns 30.0 as a safe default for webcams / RTSP streams where OpenCV
+    may report 0 or NaN before the stream fully negotiates.
+    """
+    try:
+        import cv2
+        import numpy as np
+        src = int(source) if str(source).strip().isdigit() else source
+        cap = cv2.VideoCapture(src)
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        cap.release()
+        if fps and fps > 0 and not (isinstance(fps, float) and np.isnan(fps)):
+            return float(fps)
+    except Exception:
+        pass
+    return 30.0
+
+
 class CameraRegistry:
     """Singleton registry managing all camera streams."""
 
@@ -67,7 +87,13 @@ class CameraRegistry:
         return self._db
 
     def _get_pipeline(self):
-        """Build and cache the AI detection pipeline callable."""
+        """Build and cache the AI detection pipeline callable.
+
+        NOTE: This method returns a *factory* function rather than a single
+        pipeline so each camera gets its own ViolenceDetector (and therefore
+        its own independent rolling frame buffer).  YOLO models and the
+        Renderer/ThreatEngine are still shared singletons.
+        """
         if self._pipeline is None:
             try:
                 from detection.detection_manager import DetectionManager
@@ -76,27 +102,80 @@ class CameraRegistry:
                 from event_manager.event_manager import EventManager
                 from storage.snapshot_manager import SnapshotManager
 
-                detection_manager = DetectionManager()
-                renderer = Renderer()
-                threat_engine = ThreatEngine()
-                snapshot_manager = SnapshotManager()
-                event_manager = EventManager(self._get_db(), snapshot_manager)
+                # Shared components (stateless / thread-safe)
+                self._shared_renderer        = Renderer()
+                self._shared_threat_engine   = ThreatEngine()
+                self._shared_snapshot_mgr    = SnapshotManager()
 
-                def pipeline(frame):
-                    detections = detection_manager.detect(frame)
-                    threat = threat_engine.evaluate(detections)
-                    for det in detections:
-                        renderer.draw_detection(frame, det)
-                    renderer.draw_threat(frame, threat)
-                    event_manager.process(frame, detections)
-                    return frame
+                # Store constructors for per-camera use
+                self._DetectionManager = DetectionManager
+                self._EventManager     = EventManager
 
-                self._pipeline = pipeline
-                logger.info("[CameraRegistry] AI pipeline loaded.")
+                # Mark pipeline factory as ready
+                self._pipeline = True
+                logger.info("[CameraRegistry] AI pipeline components loaded.")
             except Exception as exc:
                 logger.error(f"[CameraRegistry] Pipeline load failed: {exc}")
-                self._pipeline = None  # run without AI if model unavailable
+                self._pipeline = None  # run without AI if unavailable
         return self._pipeline
+
+    def _build_pipeline_for_camera(self, camera_id: int, source) -> callable:
+        """
+        Return a per-camera pipeline callable ``fn(frame) -> annotated_frame``.
+
+        Each camera gets its own:
+          - DetectionManager (carries a per-camera ViolenceDetector)
+          - EventManager     (owns last_saved / alert cooldown state)
+
+        YOLO models, Renderer, ThreatEngine, and SnapshotManager are shared.
+        """
+        if not self._get_pipeline():
+            return None  # no AI available
+
+        try:
+            from detection.violence_detector import ViolenceDetector
+
+            # Detect FPS from stream source for accurate stride sizing
+            fps = _detect_source_fps(source)
+
+            violence_detector = ViolenceDetector(
+                camera_id=camera_id,
+                camera_fps=fps,
+            )
+        except Exception as exc:
+            logger.warning(
+                f"[CameraRegistry] Violence detector unavailable for camera {camera_id}: {exc}"
+            )
+            violence_detector = None
+
+        try:
+            detection_manager = self._DetectionManager(
+                violence_detector=violence_detector
+            )
+            event_manager = self._EventManager(
+                self._get_db(), self._shared_snapshot_mgr
+            )
+
+            renderer       = self._shared_renderer
+            threat_engine  = self._shared_threat_engine
+
+            def pipeline(frame):
+                detections = detection_manager.detect(frame)
+                threat = threat_engine.evaluate(detections)
+                for det in detections:
+                    renderer.draw_detection(frame, det)
+                renderer.draw_threat(frame, threat)
+                event_manager.process(frame, detections)
+                return frame
+
+            return pipeline
+
+        except Exception as exc:
+            logger.error(
+                f"[CameraRegistry] Per-camera pipeline build failed for camera {camera_id}: {exc}"
+            )
+            return None
+
 
     # ------------------------------------------------------------------
     # Startup — load cameras from DB
@@ -106,9 +185,9 @@ class CameraRegistry:
         """Load all enabled cameras from DB and start their streams.
         Call this once after the Flask app context is ready."""
         cameras = self._get_db().get_all_cameras()
-        pipeline = self._get_pipeline()
         for cam in cameras:
             if cam["enabled"]:
+                pipeline = self._build_pipeline_for_camera(cam["id"], cam["source"])
                 self._start_stream(cam["id"], cam["source"], pipeline)
         logger.info(f"[CameraRegistry] Loaded {len(cameras)} camera(s) from DB.")
 
@@ -141,7 +220,7 @@ class CameraRegistry:
                         f"camera {existing_id}. Camera {camera_id} may fail to open."
                     )
                     break
-        pipeline = self._get_pipeline()
+        pipeline = self._build_pipeline_for_camera(camera_id, source)
         self._start_stream(camera_id, source, pipeline)
 
     def stop_stream(self, camera_id: int):
@@ -154,7 +233,7 @@ class CameraRegistry:
     def restart_stream(self, camera_id: int, source: str):
         """Stop existing stream and start a fresh one (used after edit)."""
         self.stop_stream(camera_id)
-        pipeline = self._get_pipeline()
+        pipeline = self._build_pipeline_for_camera(camera_id, source)
         self._start_stream(camera_id, source, pipeline)
 
     # ------------------------------------------------------------------

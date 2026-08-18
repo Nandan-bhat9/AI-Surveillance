@@ -14,7 +14,7 @@ const API = axios.create({
 export function classifySeverity(className) {
   if (!className) return "low";
   if (["Handgun", "heavy-weapon", "fire"].includes(className)) return "critical";
-  if (className === "smoke") return "high";
+  if (["smoke", "violence"].includes(className)) return "high";
   return "low";
 }
 
@@ -102,6 +102,8 @@ function normalizeCamera(camera) {
     location: camera.location ?? "",
     signal: camera.signal ?? 95,
     threatLevel: camera.threat_level ?? "safe",
+    // Violence detection — last event within past 5 min (or null)
+    lastViolence: camera.last_violence ?? null,
   };
 }
 

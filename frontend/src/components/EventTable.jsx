@@ -28,6 +28,13 @@ const STATUS_INFO = {
 
 const SEVERITY_FILTERS = ["all", "critical", "high", "medium", "low"];
 const STATUS_FILTERS   = ["all", "new", "acknowledged", "closed"];
+const CLASS_FILTERS    = [
+  { value: "all",         label: "All Types" },
+  { value: "violence",    label: "🗣️ Violence" },
+  { value: "Handgun",     label: "🔫 Weapon" },
+  { value: "fire",        label: "🔥 Fire" },
+  { value: "smoke",       label: "⛅ Smoke" },
+];
 const SORT_OPTIONS = [
   { value: "newest",    label: "Newest First" },
   { value: "oldest",   label: "Oldest First" },
@@ -221,6 +228,7 @@ export default function EventTable({ initialFilter = "all", initialStatus = "all
   // Filter state
   const [severityFilter, setSeverityFilter] = useState(initialFilter);
   const [statusFilter,   setStatusFilter]   = useState(initialStatus);
+  const [classFilter,    setClassFilter]    = useState("all");   // detection type
   const [searchQuery,    setSearchQuery]     = useState("");
   const [dateFrom,       setDateFrom]        = useState("");
   const [dateTo,         setDateTo]          = useState("");
@@ -253,6 +261,7 @@ export default function EventTable({ initialFilter = "all", initialStatus = "all
       };
       if (severityFilter !== "all") params.threat = severityFilter;
       if (statusFilter   !== "all") params.status = statusFilter;
+      if (classFilter    !== "all") params.class  = classFilter;
       if (dateFrom) params.date_from = dateFrom;
       if (dateTo)   params.date_to   = dateTo;
 
@@ -280,7 +289,7 @@ export default function EventTable({ initialFilter = "all", initialStatus = "all
   useEffect(() => {
     setLoading(true);
     setPage(1);
-  }, [severityFilter, statusFilter, dateFrom, dateTo, sortBy, perPage, searchQuery]);
+  }, [severityFilter, statusFilter, classFilter, dateFrom, dateTo, sortBy, perPage, searchQuery]);
 
   useEffect(() => {
     loadEvents();
@@ -540,6 +549,26 @@ export default function EventTable({ initialFilter = "all", initialStatus = "all
                   />
                 </div>
 
+                {/* Detection Type */}
+                <div>
+                  <label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground block mb-1.5">Detection Type</label>
+                  <div className="flex bg-background border border-border rounded-lg p-1 gap-0.5 flex-wrap">
+                    {CLASS_FILTERS.map((f) => (
+                      <button
+                        key={f.value}
+                        onClick={() => setClassFilter(f.value)}
+                        className={`px-2.5 py-1 text-xs font-mono rounded-md transition-colors whitespace-nowrap ${
+                          classFilter === f.value
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Per page */}
                 <div>
                   <label className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground block mb-1.5">Per Page</label>
@@ -558,6 +587,7 @@ export default function EventTable({ initialFilter = "all", initialStatus = "all
                   onClick={() => {
                     setSeverityFilter("all");
                     setStatusFilter("all");
+                    setClassFilter("all");
                     setDateFrom("");
                     setDateTo("");
                     setSearchQuery("");

@@ -30,6 +30,10 @@ class ThreatEngine:
             "smoke": Threat(
                 level="HIGH", score=80, reason="Smoke detected"
             ),
+            # Violence / fight detection (X3D-M temporal classifier — Stage 2)
+            "violence": Threat(
+                level="HIGH", score=85, reason="Violence/fight detected"
+            ),
         }
 
     def evaluate(self, detections):

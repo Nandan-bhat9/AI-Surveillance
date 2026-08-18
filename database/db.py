@@ -258,6 +258,43 @@ class DatabaseManager:
             self.connection.commit()
         return deleted
 
+    def get_last_violence_per_camera(self, lookback_seconds: int = 300) -> dict:
+        """
+        Return the most recent violence detection confidence for each camera
+        within the last *lookback_seconds* seconds (default 5 minutes).
+
+        Returns a dict: {camera_name: {"confidence": float, "timestamp": str}}
+        Used to show a live violence confidence badge on the camera card.
+        """
+        cutoff = (datetime.now() - timedelta(seconds=lookback_seconds)).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+        with self._lock:
+            cur = self._cursor()
+            cur.execute(
+                """
+                SELECT camera_name, confidence, timestamp
+                FROM detections
+                WHERE class_name = 'violence'
+                  AND deleted = 0
+                  AND timestamp >= ?
+                ORDER BY timestamp DESC
+                """,
+                (cutoff,),
+            )
+            rows = cur.fetchall()
+
+        # Keep only the most recent row per camera
+        result: dict = {}
+        for row in rows:
+            cam = row["camera_name"]
+            if cam not in result:
+                result[cam] = {
+                    "confidence": round(row["confidence"] * 100),
+                    "timestamp": row["timestamp"],
+                }
+        return result
+
     # =========================================================================
     # SETTINGS CRUD
     # =========================================================================

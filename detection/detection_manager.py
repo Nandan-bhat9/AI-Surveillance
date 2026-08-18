@@ -1,5 +1,6 @@
 import glob
 import os
+from typing import Optional
 
 from utils.logger import logger
 from detection.base_detector import BaseDetector
@@ -9,9 +10,20 @@ from detection.weapon_detector import WeaponDetector
 
 class DetectionManager:
 
-    def __init__(self, auto_discover=True):
+    def __init__(self, auto_discover=True, violence_detector=None):
+        """
+        Parameters
+        ----------
+        auto_discover : bool
+            Scan the models/ directory for additional .pt files.
+        violence_detector : ViolenceDetector | None
+            A pre-constructed per-camera ViolenceDetector instance.  When
+            supplied, its rolling-buffer update() is called on every frame so
+            temporal violence detection runs alongside YOLO frame detectors.
+        """
         self.detectors = []
         self._loaded_paths = set()
+        self._violence_detector = violence_detector   # per-camera instance
         self._load_default_detectors()
 
         if auto_discover:
@@ -58,11 +70,23 @@ class DetectionManager:
     def detect(self, frame):
         """Run all active detectors on frame and aggregate results."""
         detections = []
+
+        # ── Frame-level YOLO detectors ────────────────────────────────────
         for detector in self.detectors:
             try:
                 detections.extend(detector.detect(frame))
             except Exception as e:
                 logger.error(f"[DetectionManager] Error running detector {getattr(detector, 'name', 'Unknown')}: {e}")
+
+        # ── Temporal violence detector ─────────────────────────────────────
+        if self._violence_detector is not None:
+            try:
+                violence_det = self._violence_detector.update(frame)
+                if violence_det is not None:
+                    detections.append(violence_det)
+            except Exception as e:
+                logger.error(f"[DetectionManager] Violence detector error: {e}")
+
         return detections
 
     def add_detector(self, detector):

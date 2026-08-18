@@ -201,7 +201,7 @@ function ActionMenu({ camera, onEdit, onDelete, onToggle, onClose }) {
 // CameraCard Component
 // -----------------------------------------------
 export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
-  const { name, status, fps, resolution, threatLevel, id, enabled } = camera;
+  const { name, status, fps, resolution, threatLevel, id, enabled, lastViolence } = camera;
   const isAlert = threatLevel === "critical" || threatLevel === "high";
   const isOnline = status === "online" && enabled;
 
@@ -328,9 +328,20 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
                 <span className="text-[10px] font-mono text-white/40">#{id}</span>
               </div>
             </div>
-            {/* Type badge */}
-            <div className="text-[9px] font-mono text-white/40 bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
-              {camera.type ?? "CAM"}
+            <div className="flex flex-col items-end gap-1">
+              {/* Violence confidence badge — shown when a violence event occurred in the last 5 min */}
+              {lastViolence && (
+                <div className="flex items-center gap-1 bg-red-900/80 backdrop-blur px-2 py-0.5 rounded border border-red-500/60 animate-pulse">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />
+                  <span className="text-[9px] font-mono font-bold text-red-200 uppercase tracking-wider">
+                    Violence {lastViolence.confidence}%
+                  </span>
+                </div>
+              )}
+              {/* Type badge */}
+              <div className="text-[9px] font-mono text-white/40 bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
+                {camera.type ?? "CAM"}
+              </div>
             </div>
           </div>
         </div>

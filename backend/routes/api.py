@@ -262,8 +262,9 @@ def statistics():
     all_events = database.get_all_events()
 
     # Initialize 24-hour buckets (one per hour 0-23)
-    hourly = {h: 0 for h in range(24)}
-    camera_counts = {}
+    hourly         = {h: 0 for h in range(24)}
+    hourly_violence = {h: 0 for h in range(24)}
+    camera_counts  = {}
 
     stats = {
         "total_events": len(all_events),
@@ -271,8 +272,11 @@ def statistics():
         "high": 0,
         "medium": 0,
         "low": 0,
+        "violence": 0,           # total all-time violence events
+        "violence_today": 0,     # today only
         "classes": {},
         "hourly": [],
+        "hourly_violence": [],   # violence events per hour (today)
         "camera_activity": [],
     }
 
@@ -280,35 +284,45 @@ def statistics():
 
     for event in all_events:
         class_name = event.get("class_name") or "unknown"
-        timestamp = event.get("timestamp") or ""
-        cam_name = event.get("camera_name") or "Unknown"
+        timestamp  = event.get("timestamp") or ""
+        cam_name   = event.get("camera_name") or "Unknown"
+        is_today   = timestamp.startswith(today_str)
 
         # Count each detected class
         stats["classes"][class_name] = stats["classes"].get(class_name, 0) + 1
 
-        # Threat classification
+        # Violence-specific counters
+        if class_name == "violence":
+            stats["violence"] += 1
+            if is_today:
+                stats["violence_today"] += 1
+
+        # Threat severity classification
         if class_name in ["Handgun", "heavy-weapon", "fire"]:
             stats["critical"] += 1
-        elif class_name == "smoke":
+        elif class_name in ["smoke", "violence"]:
             stats["high"] += 1
         else:
             stats["low"] += 1
 
         # Hourly bucketing — only count today's events
-        if timestamp.startswith(today_str):
+        if is_today:
             try:
                 time_part = timestamp.split(" ")[-1] if " " in timestamp else timestamp.split("T")[-1]
                 hour = int(time_part.split(":")[0])
                 if 0 <= hour <= 23:
                     hourly[hour] += 1
+                    if class_name == "violence":
+                        hourly_violence[hour] += 1
             except (ValueError, IndexError):
                 pass
 
         # Camera activity counts (all events, not just today)
         camera_counts[cam_name] = camera_counts.get(cam_name, 0) + 1
 
-    # Build hourly list
-    stats["hourly"] = [{"hour": h, "count": hourly[h]} for h in range(24)]
+    # Build hourly lists
+    stats["hourly"]          = [{"hour": h, "count": hourly[h]}          for h in range(24)]
+    stats["hourly_violence"] = [{"hour": h, "count": hourly_violence[h]} for h in range(24)]
 
     # Build camera activity (percentage of total events)
     total = len(all_events) or 1
@@ -322,6 +336,7 @@ def statistics():
     return jsonify(stats)
 
 
+
 @api.route("/latest-threat")
 def latest_threat():
     detection = database.get_latest_detection()
@@ -332,7 +347,7 @@ def latest_threat():
     level = "LOW"
     if detection["class_name"] in ["Handgun", "heavy-weapon", "fire"]:
         level = "CRITICAL"
-    elif detection["class_name"] == "smoke":
+    elif detection["class_name"] in ["smoke", "violence"]:
         level = "HIGH"
 
     return jsonify(
