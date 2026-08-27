@@ -1,0 +1,101 @@
+{
+  "timestamp": "2026-08-22T22:52:31.067164",
+  "n_violence_videos": 500,
+  "n_nonviolence_videos": 6,
+  "violence_scores_summary": {
+    "min": 0.0014,
+    "max": 1.0,
+    "mean": 0.9208
+  },
+  "nonviolence_scores": [
+    0.0047,
+    0.0213,
+    0.0186,
+    0.0146,
+    0.0002,
+    0.0044
+  ],
+  "results": [
+    {
+      "threshold": 0.05,
+      "tpr": 0.986,
+      "fpr": 0.0,
+      "tp": 493,
+      "fp": 0,
+      "f1_proxy": 0.993
+    },
+    {
+      "threshold": 0.1,
+      "tpr": 0.968,
+      "fpr": 0.0,
+      "tp": 484,
+      "fp": 0,
+      "f1_proxy": 0.9837
+    },
+    {
+      "threshold": 0.15,
+      "tpr": 0.964,
+      "fpr": 0.0,
+      "tp": 482,
+      "fp": 0,
+      "f1_proxy": 0.9817
+    },
+    {
+      "threshold": 0.2,
+      "tpr": 0.958,
+      "fpr": 0.0,
+      "tp": 479,
+      "fp": 0,
+      "f1_proxy": 0.9785
+    },
+    {
+      "threshold": 0.25,
+      "tpr": 0.954,
+      "fpr": 0.0,
+      "tp": 477,
+      "fp": 0,
+      "f1_proxy": 0.9765
+    },
+    {
+      "threshold": 0.3,
+      "tpr": 0.948,
+      "fpr": 0.0,
+      "tp": 474,
+      "fp": 0,
+      "f1_proxy": 0.9733
+    },
+    {
+      "threshold": 0.35,
+      "tpr": 0.944,
+      "fpr": 0.0,
+      "tp": 472,
+      "fp": 0,
+      "f1_proxy": 0.9712
+    },
+    {
+      "threshold": 0.4,
+      "tpr": 0.938,
+      "fpr": 0.0,
+      "tp": 469,
+      "fp": 0,
+      "f1_proxy": 0.968
+    },
+    {
+      "threshold": 0.45,
+      "tpr": 0.938,
+      "fpr": 0.0,
+      "tp": 469,
+      "fp": 0,
+      "f1_proxy": 0.968
+    },
+    {
+      "threshold": 0.5,
+      "tpr": 0.932,
+      "fpr": 0.0,
+      "tp": 466,
+      "fp": 0,
+      "f1_proxy": 0.9648
+    }
+  ],
+  "best_threshold": 0.05
+}

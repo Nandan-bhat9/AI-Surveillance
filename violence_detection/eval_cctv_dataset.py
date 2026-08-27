@@ -50,7 +50,7 @@ DEVICE = torch.device(
 
 NUM_FRAMES    = 16
 FRAME_SIZE    = 224
-THRESHOLD     = 0.40
+THRESHOLD     = 0.30   # Tuned 2026-08-22 — see results/threshold_sweep/
 WINDOW_SPAN   = 2.0    # seconds — span from which 16 frames are sampled
 MIN_VIDEO_BYTES = 50_000
 

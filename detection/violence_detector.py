@@ -1,5 +1,5 @@
 """
-Violence Detector — KAVACH Stage 2 Integration
+Violence Detector - KAVACH Stage 2 Integration
 
 Wraps the validated X3D-M violence classifier (Stage 1) for use inside the main
 KAVACH detection pipeline.
@@ -8,7 +8,7 @@ Key design:
   - One model is loaded once and shared across all camera instances via a
     module-level singleton so only one copy of the weights sits in VRAM.
   - Each camera gets its own ViolenceDetector instance which owns an independent
-    rolling frame buffer.  Buffers are never shared, so cameras don't pollute
+    rolling frame buffer.  Buffers are never shared, so cameras do not pollute
     each other's temporal context.
   - Inference runs in a background thread (one per camera).  The capture thread
     calls update(frame) synchronously for free; the result is polled on each
@@ -17,6 +17,10 @@ Key design:
     VRAM pressure predictable regardless of camera count.
   - A per-instance alert cooldown (default 30 s) prevents the event manager
     from being flooded with repeated violence events for the same fight.
+  - Motion-guided triggering: a cheap per-frame pixel-difference measurement
+    detects motion spikes (fights often cause sudden large motion) and fires
+    an out-of-stride inference immediately, improving recall on long videos
+    where violence is a brief localised burst.
 """
 
 import os
@@ -43,7 +47,7 @@ from detection.detection import Detection
 
 
 # ---------------------------------------------------------------------------
-# Paths & hyperparameters  (mirror violence_detection/live_violence_detection.py)
+# Paths & hyperparameters
 # ---------------------------------------------------------------------------
 
 _CHECKPOINT_PATH = os.path.join(
@@ -52,18 +56,27 @@ _CHECKPOINT_PATH = os.path.join(
 )
 
 _NUM_FRAMES      = 16           # frames per inference window
-_FRAME_SIZE      = 224          # spatial resolution (H × W)
-_THRESHOLD       = 0.40         # violence score threshold
+_FRAME_SIZE      = 224          # spatial resolution (H x W)
+_THRESHOLD       = 0.30         # violence score threshold (Tuned 2026-08-22: better TPR)
 _WINDOW_SPAN_S   = 2.0          # rolling buffer duration in seconds
 _STRIDE_S        = 1.0          # how often (in real-time seconds) to run inference
 _COOLDOWN_S      = 30.0         # minimum seconds between consecutive violence events
+
+# Motion-guided triggering parameters:
+#   _MOTION_EMA_ALPHA     : EMA smoothing for baseline (smaller = slower adaptation)
+#   _MOTION_SPIKE_FACTOR  : how many x above baseline triggers an immediate inference
+#   _MOTION_MIN_FRAMES    : minimum frames in buffer before motion triggering is active
+#   _MOTION_COOLDOWN_F    : minimum frames between consecutive motion-triggered inferences
+_MOTION_EMA_ALPHA    = 0.05    # slow baseline -- adapts over ~20 frames
+_MOTION_SPIKE_FACTOR = 3.0     # spike must be 3x the baseline to trigger
+_MOTION_MIN_FRAMES   = 32      # need at least 2 buffer-lengths before trusting EMA
+_MOTION_COOLDOWN_F   = 15      # ~0.5 s at 30 fps between motion-triggered inferences
 
 # Kinetics-400 normalisation
 _MEAN = torch.tensor([0.45, 0.45, 0.45]).view(3, 1, 1, 1)
 _STD  = torch.tensor([0.225, 0.225, 0.225]).view(3, 1, 1, 1)
 
-# One GPU lock shared across ALL ViolenceDetector instances so only one
-# X3D-M inference is in flight at a time (VRAM safety for multi-camera setups).
+# One GPU lock shared across ALL ViolenceDetector instances.
 _GPU_LOCK = threading.Lock()
 
 
@@ -93,7 +106,7 @@ class _ModelSingleton:
             if cls._model is not None:
                 return cls._model, cls._device
 
-            # First call — try to load
+            # First call -- try to load
             if not os.path.isfile(_CHECKPOINT_PATH):
                 cls._available = False
                 raise FileNotFoundError(
@@ -111,7 +124,7 @@ class _ModelSingleton:
                 )
 
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-            logger.info("[ViolenceDetector] Loading X3D-M checkpoint…")
+            logger.info("[ViolenceDetector] Loading X3D-M checkpoint...")
 
             model = x3d_m(pretrained=False)
             model.blocks[5].proj = nn.Sequential(nn.Identity(), nn.Linear(2048, 2))
@@ -130,7 +143,7 @@ class _ModelSingleton:
             cls._device   = device
             cls._available = True
             logger.info(
-                f"[ViolenceDetector] X3D-M loaded — device={device} "
+                f"[ViolenceDetector] X3D-M loaded -- device={device} "
                 f"({'CUDA: ' + torch.cuda.get_device_name(0) if device.type == 'cuda' else 'CPU'})"
             )
             return model, device
@@ -142,19 +155,32 @@ class _ModelSingleton:
 
 def _preprocess_clip(frames, device) -> torch.Tensor:
     """
-    Convert a list of ``_NUM_FRAMES`` RGB numpy arrays (H×W×3, uint8) into a
-    normalised tensor [1, 3, T, 224, 224] on ``device``.
+    Convert a list of _NUM_FRAMES RGB numpy arrays (HxWx3, uint8) into a
+    normalised tensor [1, 3, T, 224, 224] on device.
     """
     processed = []
     for frame in frames:
         resized = cv2.resize(frame, (_FRAME_SIZE, _FRAME_SIZE), interpolation=cv2.INTER_LINEAR)
-        t = torch.from_numpy(resized).float() / 255.0   # H×W×3
-        t = t.permute(2, 0, 1)                          # 3×H×W
+        t = torch.from_numpy(resized).float() / 255.0   # HxWx3
+        t = t.permute(2, 0, 1)                          # 3xHxW
         processed.append(t)
 
-    video = torch.stack(processed, dim=1)   # 3×T×H×W
+    video = torch.stack(processed, dim=1)   # 3xTxHxW
     video = (video - _MEAN) / _STD
-    return video.unsqueeze(0).to(device, non_blocking=True)  # 1×3×T×H×W
+    return video.unsqueeze(0).to(device, non_blocking=True)  # 1x3xTxHxW
+
+
+# ---------------------------------------------------------------------------
+# Motion energy helper
+# ---------------------------------------------------------------------------
+
+def _motion_energy(frame_gray: np.ndarray, prev_gray: np.ndarray) -> float:
+    """
+    Compute normalised mean absolute pixel difference between two grayscale
+    frames.  Returns a value in [0, 1] -- fast enough to run every frame.
+    """
+    diff = cv2.absdiff(frame_gray, prev_gray)
+    return float(diff.mean()) / 255.0
 
 
 # ---------------------------------------------------------------------------
@@ -163,9 +189,9 @@ def _preprocess_clip(frames, device) -> torch.Tensor:
 
 class ViolenceDetector:
     """
-    Per-camera violence detector.
+    Per-camera violence detector with motion-guided inference triggering.
 
-    Usage inside the detection pipeline::
+    Usage inside the detection pipeline:
 
         detector = ViolenceDetector(camera_id=1, camera_fps=30.0)
 
@@ -179,11 +205,14 @@ class ViolenceDetector:
     camera_id : int
         Database ID of the owning camera (used for logging only).
     camera_fps : float
-        Stream FPS — used to size the rolling buffer and stride counter.
+        Stream FPS -- used to size the rolling buffer and stride counter.
         Defaults to 30.0 if unknown.
     cooldown_s : float
         Minimum wall-clock seconds between successive violence Detection events
         for this camera.  Prevents alert floods during a prolonged fight.
+    motion_guided : bool
+        Whether to enable motion-spike triggered inference (default True).
+        Disable for testing/benchmarking to isolate the stride-only behaviour.
     """
 
     def __init__(
@@ -191,18 +220,20 @@ class ViolenceDetector:
         camera_id: int = 0,
         camera_fps: float = 30.0,
         cooldown_s: float = _COOLDOWN_S,
+        motion_guided: bool = True,
     ):
-        self.camera_id  = camera_id
-        self._cooldown  = cooldown_s
+        self.camera_id      = camera_id
+        self._cooldown      = cooldown_s
+        self._motion_guided = motion_guided
 
         try:
             self._model, self._device = _ModelSingleton.get()
             self._available = True
         except Exception as exc:
-            logger.warning(f"[ViolenceDetector cam={camera_id}] Disabled — {exc}")
-            self._available  = False
-            self._model      = None
-            self._device     = None
+            logger.warning(f"[ViolenceDetector cam={camera_id}] Disabled -- {exc}")
+            self._available = False
+            self._model     = None
+            self._device    = None
 
         if not self._available:
             return
@@ -215,7 +246,7 @@ class ViolenceDetector:
         self._frame_count   = 0
 
         # Background inference thread plumbing
-        self._pending_clip: Optional[list] = None     # written by capture thread
+        self._pending_clip: Optional[list] = None
         self._pending_lock  = threading.Lock()
         self._result_prob: float = 0.0
         self._result_lock   = threading.Lock()
@@ -224,16 +255,22 @@ class ViolenceDetector:
             daemon=True,
             name=f"violence-infer-cam{camera_id}",
         )
-        self._running       = True
-        self._infer_event   = threading.Event()
+        self._running     = True
+        self._infer_event = threading.Event()
         self._infer_thread.start()
 
         self._last_alert_time: float = 0.0
 
+        # Motion-guided triggering state
+        self._prev_gray: Optional[np.ndarray] = None
+        self._motion_baseline: float = 0.02          # conservative start
+        self._motion_frames_since_trigger: int = _MOTION_COOLDOWN_F  # allow immediately
+
         logger.info(
             f"[ViolenceDetector cam={camera_id}] "
             f"buffer={buffer_frames}f stride={self._stride_frames}f "
-            f"threshold={_THRESHOLD} cooldown={_COOLDOWN_S}s"
+            f"threshold={_THRESHOLD} cooldown={_COOLDOWN_S}s "
+            f"motion_guided={motion_guided}"
         )
 
     # ------------------------------------------------------------------
@@ -244,22 +281,64 @@ class ViolenceDetector:
         """
         Feed one BGR frame into the rolling buffer.
 
-        Called synchronously from the camera capture thread — must return fast.
+        Called synchronously from the camera capture thread -- must return fast.
 
-        Returns a synthetic ``Detection(class_name="violence")`` when violence
-        is confirmed AND the cooldown has elapsed; ``None`` otherwise.
+        Returns a synthetic Detection(class_name="violence") when violence
+        is confirmed AND the cooldown has elapsed; None otherwise.
         """
         if not self._available:
             return None
 
-        # Convert BGR→RGB and buffer
+        # Convert BGR->RGB and buffer
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         self._buffer.append(frame_rgb)
         self._frame_count += 1
 
-        # Submit an inference job every _stride_frames
-        if (self._frame_count % self._stride_frames == 0
+        triggered = False
+
+        # ---- Motion-guided triggering -------------------------------------------
+        if self._motion_guided and len(self._buffer) >= _NUM_FRAMES:
+            # Cheap grayscale for motion measurement (downsample to 64x64)
+            small = cv2.resize(frame_bgr, (64, 64), interpolation=cv2.INTER_AREA)
+            gray  = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+
+            if self._prev_gray is not None:
+                energy = _motion_energy(gray, self._prev_gray)
+
+                # Update EMA baseline (slow adaptation -- ignores spikes)
+                self._motion_baseline = (
+                    _MOTION_EMA_ALPHA * energy
+                    + (1.0 - _MOTION_EMA_ALPHA) * self._motion_baseline
+                )
+
+                # Spike check: fire only after enough frames to trust the EMA
+                # and after the per-trigger cooldown has elapsed
+                if (self._frame_count >= _MOTION_MIN_FRAMES
+                        and self._motion_frames_since_trigger >= _MOTION_COOLDOWN_F
+                        and energy > _MOTION_SPIKE_FACTOR * self._motion_baseline):
+                    triggered = True
+                    self._motion_frames_since_trigger = 0
+                    logger.debug(
+                        f"[ViolenceDetector cam={self.camera_id}] "
+                        f"Motion spike: energy={energy:.4f} "
+                        f"baseline={self._motion_baseline:.4f} "
+                        f"ratio={energy / max(self._motion_baseline, 1e-9):.1f}x"
+                    )
+                else:
+                    self._motion_frames_since_trigger += 1
+            else:
+                self._motion_frames_since_trigger += 1
+
+            self._prev_gray = gray
+
+        # ---- Stride-based triggering (fallback / supplement) --------------------
+        if (not triggered
+                and self._frame_count % self._stride_frames == 0
                 and len(self._buffer) >= _NUM_FRAMES):
+            triggered = True
+
+        # ---- Submit clip to background inference thread -------------------------
+        if triggered:
             buf_list = list(self._buffer)
             indices  = np.linspace(0, len(buf_list) - 1, _NUM_FRAMES, dtype=int)
             clip     = [buf_list[i] for i in indices]
@@ -267,7 +346,7 @@ class ViolenceDetector:
                 self._pending_clip = clip
             self._infer_event.set()
 
-        # Return latest result (may be 0.0 during warmup)
+        # ---- Return latest cached result ----------------------------------------
         with self._result_lock:
             prob = self._result_prob
 
@@ -282,10 +361,10 @@ class ViolenceDetector:
         self._last_alert_time = now
         logger.info(
             f"[ViolenceDetector cam={self.camera_id}] "
-            f"VIOLENCE — confidence={prob:.3f}"
+            f"VIOLENCE -- confidence={prob:.3f}"
         )
         return Detection(
-            class_id=99,            # sentinel id — not a YOLO class
+            class_id=99,            # sentinel id -- not a YOLO class
             class_name="violence",
             confidence=round(prob, 4),
             x1=0, y1=0, x2=0, y2=0,   # clip-level: no spatial bbox
@@ -325,7 +404,9 @@ class ViolenceDetector:
                 with self._result_lock:
                     self._result_prob = prob
             except Exception as exc:
-                logger.error(f"[ViolenceDetector cam={self.camera_id}] Inference error: {exc}")
+                logger.error(
+                    f"[ViolenceDetector cam={self.camera_id}] Inference error: {exc}"
+                )
 
     @torch.inference_mode()
     def _run_inference(self, clip: list) -> float:
