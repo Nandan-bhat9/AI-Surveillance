@@ -4,9 +4,12 @@ KAVACH - Violence Model Fine-tuning on RWF-2000
 Fine-tunes the existing X3D-M checkpoint on the RWF-2000 dataset
 (1000 fight + 1000 non-fight real surveillance clips).
 
+Result (2026-08-28):  Best val_acc=90.5%  TPR=87.0%  FPR=6.0%  at epoch 8
+Deployed to:          violence_detection/models/final/final_x3d_realtime.pt
+
 Strategy:
   Phase 1 (epochs 1-5):  Frozen backbone, train classification head only (fast)
-  Phase 2 (epochs 6-15): Unfreeze last 2 X3D blocks for full fine-tuning
+  Phase 2 (epochs 6-15): Unfreeze full backbone for end-to-end fine-tuning
 
 Dataset expected at:
   C:/Users/Lenovo/Documents/rwf2000/RWF-2000/
