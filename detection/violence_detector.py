@@ -50,6 +50,8 @@ from detection.detection import Detection
 # Paths & hyperparameters
 # ---------------------------------------------------------------------------
 
+# Active model: RWF-2000 fine-tuned (2026-08-28) — val_acc=90.5%, TPR=87% on RWF-2000
+# On hold:      backup_cctv_20260828_final_x3d_realtime.pt — TPR=94.8% on CCTV-only
 _CHECKPOINT_PATH = os.path.join(
     ROOT_DIR,
     "violence_detection", "models", "final", "final_x3d_realtime.pt",
@@ -57,7 +59,7 @@ _CHECKPOINT_PATH = os.path.join(
 
 _NUM_FRAMES      = 16           # frames per inference window
 _FRAME_SIZE      = 224          # spatial resolution (H x W)
-_THRESHOLD       = 0.30         # violence score threshold (Tuned 2026-08-22: better TPR)
+_THRESHOLD       = 0.75         # violence score threshold (raised 2026-08-31 for RWF-2000 model)
 _WINDOW_SPAN_S   = 2.0          # rolling buffer duration in seconds
 _STRIDE_S        = 1.0          # how often (in real-time seconds) to run inference
 _COOLDOWN_S      = 30.0         # minimum seconds between consecutive violence events
