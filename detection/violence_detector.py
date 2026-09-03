@@ -59,7 +59,7 @@ _CHECKPOINT_PATH = os.path.join(
 
 _NUM_FRAMES      = 16           # frames per inference window
 _FRAME_SIZE      = 224          # spatial resolution (H x W)
-_THRESHOLD       = 0.75         # violence score threshold (raised 2026-08-31 for RWF-2000 model)
+_THRESHOLD       = 0.70         # violence score threshold — RWF-2000 model scores ~73% on real fights
 _WINDOW_SPAN_S   = 2.0          # rolling buffer duration in seconds
 _STRIDE_S        = 1.0          # how often (in real-time seconds) to run inference
 _COOLDOWN_S      = 30.0         # minimum seconds between consecutive violence events

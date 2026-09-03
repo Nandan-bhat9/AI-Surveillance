@@ -46,7 +46,7 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 NUM_FRAMES = 16
 FRAME_SIZE = 224
-THRESHOLD = 0.75
+THRESHOLD = 0.70
 
 # Temporal window span in seconds (buffer duration)
 WINDOW_SPAN_SECONDS = 2.0
