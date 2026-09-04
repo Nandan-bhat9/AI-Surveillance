@@ -10,7 +10,7 @@ Usage:
   python fire_detection\train_fire.py
 """
 
-import sys, shutil, pathlib, datetime, yaml
+import sys, shutil, pathlib, datetime, yaml, argparse
 sys.stdout.reconfigure(line_buffering=True)
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
@@ -44,8 +44,32 @@ def make_yaml():
     return DATA_YAML
 
 
+def find_latest_checkpoint():
+    """Find the most recent last.pt in the results directory."""
+    checkpoints = sorted(RESULTS_DIR.rglob("last.pt"), key=lambda p: p.stat().st_mtime)
+    return checkpoints[-1] if checkpoints else None
+
+
 def main():
     from ultralytics import YOLO
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--resume", action="store_true",
+                        help="Resume from the last saved checkpoint")
+    args = parser.parse_args()
+
+    # ── Resume mode ──────────────────────────────────────────────────────────
+    if args.resume:
+        ckpt = find_latest_checkpoint()
+        if ckpt is None:
+            print("[ERROR] No checkpoint found in fire_detection/results/. Cannot resume.")
+            sys.exit(1)
+        print(f"\n  Resuming from: {ckpt}")
+        print(f"  (Delete this file to start fresh)\n")
+        model = YOLO(str(ckpt))
+        model.train(resume=True)
+        print("\n  [OK] Resume complete.")
+        return
 
     RUN_NAME = f"dfire_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
