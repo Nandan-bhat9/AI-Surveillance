@@ -1,0 +1,7 @@
+names:
+  0: fire
+  1: smoke
+nc: 2
+path: C:\Users\Lenovo\Documents\DATASET KAVACH\archive
+train: C:\Users\Lenovo\Documents\DATASET KAVACH\archive\train\images
+val: C:\Users\Lenovo\Documents\DATASET KAVACH\archive\test\images
