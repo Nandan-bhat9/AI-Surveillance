@@ -27,8 +27,12 @@ class ThreatEngine:
             "fire": Threat(
                 level="CRITICAL", score=100, reason="Fire detected"
             ),
+            # New Subh775 Firearm model uses unified 'Gun' class
+            "Gun": Threat(
+                level="CRITICAL", score=100, reason="Firearm detected"
+            ),
             "smoke": Threat(
-                level="HIGH", score=80, reason="Smoke detected"
+                level="LOW", score=30, reason="Smoke detected"
             ),
             # Violence / fight detection (X3D-M temporal classifier — Stage 2)
             "violence": Threat(
@@ -66,7 +70,7 @@ class ThreatEngine:
             return Threat(level="CRITICAL", score=100, reason=f"{class_name} detected")
 
         # High threat patterns
-        high_kw = ["smoke", "fight", "intrusion", "accident", "hazard", "threat", "violence"]
+        high_kw = ["fight", "intrusion", "accident", "hazard", "threat", "violence"]
         if any(kw in name_lower for kw in high_kw):
             return Threat(level="HIGH", score=80, reason=f"{class_name} detected")
 

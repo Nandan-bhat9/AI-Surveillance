@@ -37,10 +37,12 @@ class EventManager:
 
             # Determine threat level
             threat = "LOW"
-            if detection.class_name in ["Handgun", "heavy-weapon", "fire"]:
+            if detection.class_name in ["Handgun", "heavy-weapon", "fire", "Gun"]:
                 threat = "CRITICAL"
-            elif detection.class_name in ["smoke", "violence"]:
+            elif detection.class_name in ["violence"]:
                 threat = "HIGH"
+            elif detection.class_name in ["smoke"]:
+                threat = "LOW"
 
             # Save detection to database
             self.database.add_detection(

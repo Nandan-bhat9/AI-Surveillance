@@ -13,8 +13,8 @@ const API = axios.create({
 // -----------------------------------------------
 export function classifySeverity(className) {
   if (!className) return "low";
-  if (["Handgun", "heavy-weapon", "fire"].includes(className)) return "critical";
-  if (["smoke", "violence"].includes(className)) return "high";
+  if (["Handgun", "heavy-weapon", "fire", "Gun"].includes(className)) return "critical";
+  if (["violence"].includes(className)) return "high";
   return "low";
 }
 
