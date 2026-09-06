@@ -27,10 +27,6 @@ class ThreatEngine:
             "fire": Threat(
                 level="CRITICAL", score=100, reason="Fire detected"
             ),
-            # New Subh775 Firearm model uses unified 'Gun' class
-            "Gun": Threat(
-                level="CRITICAL", score=100, reason="Firearm detected"
-            ),
             "smoke": Threat(
                 level="LOW", score=30, reason="Smoke detected"
             ),

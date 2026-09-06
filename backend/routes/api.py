@@ -298,7 +298,7 @@ def statistics():
                 stats["violence_today"] += 1
 
         # Threat severity classification
-        if class_name in ["Handgun", "heavy-weapon", "fire", "Gun"]:
+        if class_name in ["Handgun", "heavy-weapon", "fire"]:
             stats["critical"] += 1
         elif class_name in ["violence"]:
             stats["high"] += 1
@@ -345,7 +345,7 @@ def latest_threat():
         return jsonify({"status": "No Threat"})
 
     level = "LOW"
-    if detection["class_name"] in ["Handgun", "heavy-weapon", "fire", "Gun"]:
+    if detection["class_name"] in ["Handgun", "heavy-weapon", "fire"]:
         level = "CRITICAL"
     elif detection["class_name"] in ["violence"]:
         level = "HIGH"

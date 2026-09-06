@@ -37,7 +37,7 @@ class EventManager:
 
             # Determine threat level
             threat = "LOW"
-            if detection.class_name in ["Handgun", "heavy-weapon", "fire", "Gun"]:
+            if detection.class_name in ["Handgun", "heavy-weapon", "fire"]:
                 threat = "CRITICAL"
             elif detection.class_name in ["violence"]:
                 threat = "HIGH"
