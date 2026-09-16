@@ -100,7 +100,8 @@ class DatabaseManager:
                     enabled INTEGER DEFAULT 1,
                     fps INTEGER DEFAULT 30,
                     last_seen TEXT,
-                    resolution TEXT DEFAULT 'Unknown'
+                    resolution TEXT DEFAULT 'Unknown',
+                    location TEXT DEFAULT ''
                 )
                 """
             )
@@ -137,7 +138,7 @@ class DatabaseManager:
         self._seed_default_settings()
 
     def _migrate(self):
-        """Add Phase 6 columns to existing databases that were created before."""
+        """Add Phase 6 and later columns to existing databases."""
         phase6_columns = [
             ("detections", "status",         "TEXT DEFAULT 'new'"),
             ("detections", "notes",          "TEXT DEFAULT ''"),
@@ -146,12 +147,19 @@ class DatabaseManager:
             ("detections", "deleted",        "INTEGER DEFAULT 0"),
             ("detections", "file_size",      "INTEGER DEFAULT 0"),
             ("detections", "snap_resolution","TEXT DEFAULT ''"),
+            # Camera location — added later
+            ("cameras",    "location",       "TEXT DEFAULT ''"),
         ]
         with self._lock:
             cur = self._cursor()
+            # Migrate detections table
             cur.execute("PRAGMA table_info(detections)")
-            existing = {row["name"] for row in cur.fetchall()}
+            existing_det = {row["name"] for row in cur.fetchall()}
+            # Migrate cameras table
+            cur.execute("PRAGMA table_info(cameras)")
+            existing_cam = {row["name"] for row in cur.fetchall()}
             for table, col, coldef in phase6_columns:
+                existing = existing_det if table == "detections" else existing_cam
                 if col not in existing:
                     cur.execute(f"ALTER TABLE {table} ADD COLUMN {col} {coldef}")
             self.connection.commit()
@@ -186,16 +194,16 @@ class DatabaseManager:
     # CAMERA CRUD
     # =========================================================================
 
-    def add_camera(self, name, source, cam_type="Webcam", fps=30, resolution="Unknown"):
+    def add_camera(self, name, source, cam_type="Webcam", fps=30, resolution="Unknown", location=""):
         """Insert a new camera and return its id."""
         with self._lock:
             cur = self._cursor()
             cur.execute(
                 """
-                INSERT INTO cameras (name, source, type, status, enabled, fps, last_seen, resolution)
-                VALUES (?, ?, ?, 'Offline', 1, ?, NULL, ?)
+                INSERT INTO cameras (name, source, type, status, enabled, fps, last_seen, resolution, location)
+                VALUES (?, ?, ?, 'Offline', 1, ?, NULL, ?, ?)
                 """,
-                (name, source, cam_type, fps, resolution),
+                (name, source, cam_type, fps, resolution, location),
             )
             self.connection.commit()
             return cur.lastrowid
@@ -218,7 +226,7 @@ class DatabaseManager:
 
     def update_camera(self, camera_id, **fields):
         """Update allowed fields on a camera record."""
-        allowed = {"name", "source", "type", "fps", "resolution", "enabled"}
+        allowed = {"name", "source", "type", "fps", "resolution", "enabled", "location"}
         updates = {k: v for k, v in fields.items() if k in allowed}
         if not updates:
             return False

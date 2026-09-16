@@ -2,7 +2,7 @@ import { useState, useRef } from "react";
 import { motion } from "framer-motion";
 import {
   Maximize, X, AlertTriangle, Info, MoreVertical,
-  Edit2, Trash2, Power, PowerOff, RefreshCw, Clock,
+  Edit2, Trash2, Power, PowerOff, RefreshCw, Clock, MapPin,
 } from "lucide-react";
 import ThreatBadge from "./ThreatBadge";
 import { videoFeedUrl } from "../api/api";
@@ -125,6 +125,12 @@ function CameraInfoPopover({ camera, onClose }) {
         </div>
         <Row label="ID" value={`#${camera.id}`} />
         <Row label="Name" value={camera.name} />
+        {camera.location && (
+          <div className="flex items-start gap-1.5 text-[10px]">
+            <MapPin className="w-2.5 h-2.5 text-muted-foreground mt-px shrink-0" />
+            <span className="text-foreground leading-snug">{camera.location}</span>
+          </div>
+        )}
         <Row label="Type" value={camera.type ?? "Webcam"} />
         <Row label="Source" value={camera.source || "—"} mono />
         <Row label="Resolution" value={camera.resolution ?? "Unknown"} />
@@ -327,6 +333,12 @@ export default function CameraCard({ camera, onEdit, onDelete, onToggle }) {
                 <HealthDot status={enabled ? status : "offline"} />
                 <span className="text-[10px] font-mono text-white/40">#{id}</span>
               </div>
+              {camera.location && (
+                <div className="flex items-center gap-1 mt-1 bg-black/50 backdrop-blur px-1.5 py-0.5 rounded border border-white/10 w-fit">
+                  <MapPin className="w-2.5 h-2.5 text-primary shrink-0" />
+                  <span className="text-[9px] font-mono text-white/80 truncate max-w-[150px]">{camera.location}</span>
+                </div>
+              )}
             </div>
             <div className="flex flex-col items-end gap-1">
               {/* Violence confidence badge — shown when a violence event occurred in the last 5 min */}

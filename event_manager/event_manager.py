@@ -9,6 +9,7 @@ from datetime import datetime
 
 import config
 from utils.logger import logger
+from database.db import DatabaseManager
 
 # AlertService is imported lazily inside process() so a missing optional
 # dependency (twilio, pygame, etc.) never prevents the module from loading.
@@ -16,11 +17,14 @@ from utils.logger import logger
 
 class EventManager:
 
-    def __init__(self, database, snapshot_manager):
+    def __init__(self, database, snapshot_manager, camera_id=None, camera_name="Camera 1"):
         self.database = database
         self.snapshot_manager = snapshot_manager
+        self.camera_id = camera_id
+        self.camera_name = camera_name
         self.last_saved = None
         self._alert = None  # lazily initialised on first CRITICAL/HIGH event
+        self._location_db = DatabaseManager()
 
     def process(self, frame, detections):
         """Process detections, save snapshot, and log event to database."""
@@ -48,7 +52,7 @@ class EventManager:
             self.database.add_detection(
                 detection=detection,
                 image_path=image_path,
-                camera_name="Camera 1",
+                camera_name=self.camera_name,
                 detector_name="AI Detector",
                 threat_level=threat,
             )
@@ -56,7 +60,7 @@ class EventManager:
             logger.info(
                 f"EVENT SAVED | Threat={threat} | "
                 f"Object={detection.class_name} | "
-                f"Confidence={detection.confidence:.2f} | Camera=Camera 1"
+                f"Confidence={detection.confidence:.2f} | Camera={self.camera_name}"
             )
 
             # ── Dispatch real-world alerts (email / SMS / call / sound) ──────
@@ -66,12 +70,25 @@ class EventManager:
                 from backend.services.alert_service import AlertService
                 if self._alert is None:
                     self._alert = AlertService()
+                # Resolve camera location from DB using real camera_id or name
+                cam_location = ""
+                try:
+                    cams = self._location_db.get_all_cameras()
+                    for c in cams:
+                        # Match by id first, then fall back to name
+                        if (self.camera_id and c["id"] == self.camera_id) or \
+                           c["name"] == self.camera_name:
+                            cam_location = c.get("location", "")
+                            break
+                except Exception:
+                    pass
                 self._alert.dispatch(
                     threat_level=threat,
                     class_name=detection.class_name,
-                    camera="Camera 1",
+                    camera=self.camera_name,
                     confidence=detection.confidence,
                     snapshot_path=image_path,
+                    location=cam_location,
                 )
             except Exception as exc:
                 logger.warning(f"[AlertService] Alert dispatch skipped: {exc}")

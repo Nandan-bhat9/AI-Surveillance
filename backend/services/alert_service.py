@@ -154,6 +154,7 @@ class AlertService:
         camera: str,
         confidence: float,
         snapshot_path: str | None = None,
+        location: str = "",
     ) -> bool:
         """
         Main entry point.  Call this from EventManager whenever an event is saved.
@@ -183,6 +184,7 @@ class AlertService:
             confidence=confidence,
             snapshot_path=snapshot_path,
             timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            location=location,
         )
 
         logger.info(f"[Alert] Dispatching alerts | {threat_level} | {class_name} | {camera} | {confidence:.0%}")
@@ -290,15 +292,16 @@ class AlertService:
 # ─────────────────────────────────────────────────────────────
 
 class AlertContext:
-    __slots__ = ("threat_level", "class_name", "camera", "confidence", "snapshot_path", "timestamp")
+    __slots__ = ("threat_level", "class_name", "camera", "confidence", "snapshot_path", "timestamp", "location")
 
-    def __init__(self, threat_level, class_name, camera, confidence, snapshot_path, timestamp):
+    def __init__(self, threat_level, class_name, camera, confidence, snapshot_path, timestamp, location=""):
         self.threat_level  = threat_level
         self.class_name    = class_name
         self.camera        = camera
         self.confidence    = confidence
         self.snapshot_path = snapshot_path
         self.timestamp     = timestamp
+        self.location      = location or ""
 
 
 # ─────────────────────────────────────────────────────────────
@@ -309,6 +312,23 @@ def _email_html(ctx: AlertContext) -> str:
     level_color = {"CRITICAL": "#dc2626", "HIGH": "#ea580c", "MEDIUM": "#d97706"}.get(ctx.threat_level, "#6b7280")
     has_snapshot = ctx.snapshot_path and os.path.isfile(ctx.snapshot_path)
     snapshot_html = '<img src="cid:snapshot" style="max-width:100%;border-radius:8px;margin-top:16px;" alt="Snapshot"/>' if has_snapshot else ""
+
+    # Build location row outside f-string to avoid nesting issues
+    if ctx.location:
+        location_row = f"""
+            <tr>
+              <td colspan="2" style="padding:10px 0 4px 0;">
+                <div style="background:#1e293b;border:1px solid #334155;border-left:3px solid {level_color};border-radius:6px;padding:10px 14px;display:flex;align-items:center;gap:8px;">
+                  <span style="font-size:16px;">📍</span>
+                  <div>
+                    <div style="color:#94a3b8;font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-bottom:2px;">Camera Location</div>
+                    <div style="color:#f1f5f9;font-size:15px;font-weight:bold;">{ctx.location}</div>
+                  </div>
+                </div>
+              </td>
+            </tr>"""
+    else:
+        location_row = ""
 
     return f"""<!DOCTYPE html>
 <html>
@@ -323,6 +343,7 @@ def _email_html(ctx: AlertContext) -> str:
         </td></tr>
         <tr><td style="padding:28px 32px;">
           <table width="100%">
+            {location_row}
             <tr>
               <td style="color:#6b7280;font-size:12px;padding:6px 0;width:140px;">OBJECT DETECTED</td>
               <td style="color:#f1f5f9;font-size:14px;font-weight:bold;">{ctx.class_name}</td>

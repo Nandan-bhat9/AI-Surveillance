@@ -152,8 +152,17 @@ class CameraRegistry:
             detection_manager = self._DetectionManager(
                 violence_detector=violence_detector
             )
+            # Resolve real camera name from DB so EventManager logs and
+            # location lookups use the correct name (not a hardcoded fallback)
+            try:
+                cam_record = self._get_db().get_camera(camera_id)
+                cam_name = cam_record["name"] if cam_record else f"Camera {camera_id}"
+            except Exception:
+                cam_name = f"Camera {camera_id}"
+
             event_manager = self._EventManager(
-                self._get_db(), self._shared_snapshot_mgr
+                self._get_db(), self._shared_snapshot_mgr,
+                camera_id=camera_id, camera_name=cam_name
             )
 
             renderer       = self._shared_renderer

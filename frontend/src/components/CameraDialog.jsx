@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Camera, Wifi, Monitor, Video, HardDrive, Server } from "lucide-react";
+import { X, Camera, Wifi, Monitor, Video, HardDrive, Server, MapPin } from "lucide-react";
 
 // -----------------------------------------------
 // Source-type hint helper
@@ -22,6 +22,7 @@ const RESOLUTION_OPTIONS = [
 
 const DEFAULT_FORM = {
   name: "",
+  location: "",
   source: "",
   type: "Webcam",
   fps: 30,
@@ -59,6 +60,7 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
       if (isEdit) {
         setForm({
           name: camera.name ?? "",
+          location: camera.location ?? "",
           source: camera.source ?? "",
           type: camera.type ?? "Webcam",
           fps: camera.fps ?? 30,
@@ -91,6 +93,7 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
     try {
       await onSave({
         name: form.name.trim(),
+        location: form.location.trim(),
         source: form.source.trim(),
         type: form.type,
         fps: Number(form.fps),
@@ -157,6 +160,21 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
                   onChange={(e) => set("name", e.target.value)}
                   className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all"
                 />
+              </Field>
+
+              {/* Location */}
+              <Field label="Location">
+                <div className="relative">
+                  <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+                  <input
+                    id="camera-location"
+                    type="text"
+                    placeholder="e.g. Main Gate, Floor 2 — Room 204"
+                    value={form.location}
+                    onChange={(e) => set("location", e.target.value)}
+                    className="w-full bg-background border border-border rounded-lg pl-8 pr-3 py-2.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all"
+                  />
+                </div>
               </Field>
 
               {/* Type selector */}

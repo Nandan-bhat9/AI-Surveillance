@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { motion } from "framer-motion";
 import {
   Activity, ShieldAlert, RefreshCw, AlertCircle,
@@ -199,9 +199,6 @@ function ClassBreakdown({ classes }) {
             >
               <div className="flex items-center justify-between mb-1.5">
                 <div className="flex items-center gap-2">
-                  {isViolence && (
-                    <span className="text-[9px] font-mono font-bold text-red-400 bg-red-950 border border-red-500/30 px-1.5 py-0.5 rounded uppercase tracking-wider">AI</span>
-                  )}
                   <span className={`text-xs font-mono font-medium ${isViolence ? "text-red-300" : "text-foreground"}`}>{meta.label}</span>
                 </div>
                 <div className="flex items-center gap-3">

@@ -553,6 +553,7 @@ def add_camera():
         cam_type=body.get("type", "Webcam"),
         fps=int(body.get("fps", 30)),
         resolution=body.get("resolution", "Unknown"),
+        location=body.get("location", "").strip(),
     )
     return jsonify(cam), 201
 
@@ -562,7 +563,7 @@ def update_camera(camera_id):
     """Update camera fields. Restarts stream when source changes."""
     body = request.get_json(silent=True) or {}
 
-    allowed = {"name", "source", "type", "fps", "resolution", "enabled"}
+    allowed = {"name", "source", "type", "fps", "resolution", "enabled", "location"}
     fields = {k: v for k, v in body.items() if k in allowed}
 
     if not fields:
