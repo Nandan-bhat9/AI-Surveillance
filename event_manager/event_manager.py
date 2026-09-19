@@ -9,7 +9,6 @@ from datetime import datetime
 
 import config
 from utils.logger import logger
-from database.db import DatabaseManager
 
 # AlertService is imported lazily inside process() so a missing optional
 # dependency (twilio, pygame, etc.) never prevents the module from loading.
@@ -24,7 +23,6 @@ class EventManager:
         self.camera_name = camera_name
         self.last_saved = None
         self._alert = None  # lazily initialised on first CRITICAL/HIGH event
-        self._location_db = DatabaseManager()
 
     def process(self, frame, detections):
         """Process detections, save snapshot, and log event to database."""
@@ -73,15 +71,19 @@ class EventManager:
                 # Resolve camera location from DB using real camera_id or name
                 cam_location = ""
                 try:
-                    cams = self._location_db.get_all_cameras()
+                    cams = self.database.get_all_cameras()
                     for c in cams:
                         # Match by id first, then fall back to name
                         if (self.camera_id and c["id"] == self.camera_id) or \
                            c["name"] == self.camera_name:
                             cam_location = c.get("location", "")
                             break
-                except Exception:
-                    pass
+                except Exception as loc_exc:
+                    logger.warning(f"[EventManager] Location lookup failed: {loc_exc}")
+                logger.info(
+                    f"[EventManager] Resolved location for camera {self.camera_name} "
+                    f"(id={self.camera_id}): '{cam_location}'"
+                )
                 self._alert.dispatch(
                     threat_level=threat,
                     class_name=detection.class_name,
