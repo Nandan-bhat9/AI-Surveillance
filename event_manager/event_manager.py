@@ -70,6 +70,8 @@ class EventManager:
                     self._alert = AlertService()
                 # Resolve camera location from DB using real camera_id or name
                 cam_location = ""
+                cam_latitude = None
+                cam_longitude = None
                 try:
                     cams = self.database.get_all_cameras()
                     for c in cams:
@@ -77,12 +79,15 @@ class EventManager:
                         if (self.camera_id and c["id"] == self.camera_id) or \
                            c["name"] == self.camera_name:
                             cam_location = c.get("location", "")
+                            cam_latitude = c.get("latitude")
+                            cam_longitude = c.get("longitude")
                             break
                 except Exception as loc_exc:
                     logger.warning(f"[EventManager] Location lookup failed: {loc_exc}")
                 logger.info(
                     f"[EventManager] Resolved location for camera {self.camera_name} "
-                    f"(id={self.camera_id}): '{cam_location}'"
+                    f"(id={self.camera_id}): '{cam_location}' "
+                    f"lat={cam_latitude} lng={cam_longitude}"
                 )
                 self._alert.dispatch(
                     threat_level=threat,
@@ -91,6 +96,8 @@ class EventManager:
                     confidence=detection.confidence,
                     snapshot_path=image_path,
                     location=cam_location,
+                    latitude=cam_latitude,
+                    longitude=cam_longitude,
                 )
             except Exception as exc:
                 logger.warning(f"[AlertService] Alert dispatch skipped: {exc}")

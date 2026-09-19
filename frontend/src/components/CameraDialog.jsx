@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Camera, Wifi, Monitor, Video, HardDrive, Server, MapPin } from "lucide-react";
+import { X, Camera, Wifi, Monitor, Video, HardDrive, Server, MapPin, Navigation, ExternalLink } from "lucide-react";
 
 // -----------------------------------------------
 // Source-type hint helper
@@ -23,6 +23,8 @@ const RESOLUTION_OPTIONS = [
 const DEFAULT_FORM = {
   name: "",
   location: "",
+  latitude: "",
+  longitude: "",
   source: "",
   type: "Webcam",
   fps: 30,
@@ -61,6 +63,8 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
         setForm({
           name: camera.name ?? "",
           location: camera.location ?? "",
+          latitude: camera.latitude != null ? String(camera.latitude) : "",
+          longitude: camera.longitude != null ? String(camera.longitude) : "",
           source: camera.source ?? "",
           type: camera.type ?? "Webcam",
           fps: camera.fps ?? 30,
@@ -82,6 +86,17 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
 
   const currentType = TYPE_OPTIONS.find((t) => t.value === form.type) ?? TYPE_OPTIONS[0];
 
+  const hasCoords = form.latitude !== "" && form.longitude !== "" &&
+    !isNaN(Number(form.latitude)) && !isNaN(Number(form.longitude));
+
+  const mapsSearchUrl = form.location.trim()
+    ? `https://www.google.com/maps/search/${encodeURIComponent(form.location.trim())}`
+    : "https://www.google.com/maps";
+
+  const mapsCoordUrl = hasCoords
+    ? `https://www.google.com/maps?q=${form.latitude},${form.longitude}`
+    : null;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -89,11 +104,31 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
     if (!form.name.trim()) { setError("Camera name is required."); return; }
     if (!form.source.trim()) { setError("Source / URL is required."); return; }
 
+    // Validate coordinates if partially filled
+    const latVal = form.latitude.trim();
+    const lngVal = form.longitude.trim();
+    if ((latVal && !lngVal) || (!latVal && lngVal)) {
+      setError("Both latitude and longitude must be provided, or leave both empty.");
+      return;
+    }
+    if (latVal && lngVal) {
+      const lat = Number(latVal);
+      const lng = Number(lngVal);
+      if (isNaN(lat) || lat < -90 || lat > 90) {
+        setError("Latitude must be between -90 and 90."); return;
+      }
+      if (isNaN(lng) || lng < -180 || lng > 180) {
+        setError("Longitude must be between -180 and 180."); return;
+      }
+    }
+
     setSaving(true);
     try {
       await onSave({
         name: form.name.trim(),
         location: form.location.trim(),
+        latitude: latVal ? Number(latVal) : null,
+        longitude: lngVal ? Number(lngVal) : null,
         source: form.source.trim(),
         type: form.type,
         fps: Number(form.fps),
@@ -127,7 +162,7 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.93, y: 16 }}
             transition={{ type: "spring", stiffness: 380, damping: 32 }}
-            className="relative bg-card border border-border rounded-2xl p-6 w-full max-w-lg shadow-2xl z-10 mx-4"
+            className="relative bg-card border border-border rounded-2xl p-6 w-full max-w-lg shadow-2xl z-10 mx-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -174,6 +209,71 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
                     onChange={(e) => set("location", e.target.value)}
                     className="w-full bg-background border border-border rounded-lg pl-8 pr-3 py-2.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all"
                   />
+                </div>
+              </Field>
+
+              {/* GPS Coordinates */}
+              <Field label="GPS Coordinates">
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="relative">
+                      <input
+                        id="camera-latitude"
+                        type="number"
+                        step="any"
+                        min="-90"
+                        max="90"
+                        placeholder="Latitude (e.g. 12.8714)"
+                        value={form.latitude}
+                        onChange={(e) => set("latitude", e.target.value)}
+                        className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm font-mono focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all"
+                      />
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="camera-longitude"
+                        type="number"
+                        step="any"
+                        min="-180"
+                        max="180"
+                        placeholder="Longitude (e.g. 74.8431)"
+                        value={form.longitude}
+                        onChange={(e) => set("longitude", e.target.value)}
+                        className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm font-mono focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Helper buttons */}
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={mapsSearchUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:border-primary/40 transition-all cursor-pointer"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      Find on Google Maps
+                      <ExternalLink className="w-2.5 h-2.5 opacity-50" />
+                    </a>
+                    {hasCoords && (
+                      <a
+                        href={mapsCoordUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded-md border border-emerald-500/30 bg-emerald-950/20 text-emerald-400 hover:bg-emerald-950/40 transition-all cursor-pointer"
+                      >
+                        <MapPin className="w-3 h-3" />
+                        Preview on Map
+                        <ExternalLink className="w-2.5 h-2.5 opacity-50" />
+                      </a>
+                    )}
+                  </div>
+
+                  <p className="text-[10px] font-mono text-muted-foreground/60 leading-relaxed">
+                    Tip: Open Google Maps → right-click any location → copy the coordinates and paste above.
+                    These coordinates will be included as a map link in alert emails.
+                  </p>
                 </div>
               </Field>
 

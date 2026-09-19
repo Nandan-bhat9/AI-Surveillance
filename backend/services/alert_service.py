@@ -155,6 +155,8 @@ class AlertService:
         confidence: float,
         snapshot_path: str | None = None,
         location: str = "",
+        latitude: float | None = None,
+        longitude: float | None = None,
     ) -> bool:
         """
         Main entry point.  Call this from EventManager whenever an event is saved.
@@ -185,6 +187,8 @@ class AlertService:
             snapshot_path=snapshot_path,
             timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             location=location,
+            latitude=latitude,
+            longitude=longitude,
         )
 
         logger.info(f"[Alert] Dispatching alerts | {threat_level} | {class_name} | {camera} | {confidence:.0%}")
@@ -292,9 +296,9 @@ class AlertService:
 # ─────────────────────────────────────────────────────────────
 
 class AlertContext:
-    __slots__ = ("threat_level", "class_name", "camera", "confidence", "snapshot_path", "timestamp", "location")
+    __slots__ = ("threat_level", "class_name", "camera", "confidence", "snapshot_path", "timestamp", "location", "latitude", "longitude")
 
-    def __init__(self, threat_level, class_name, camera, confidence, snapshot_path, timestamp, location=""):
+    def __init__(self, threat_level, class_name, camera, confidence, snapshot_path, timestamp, location="", latitude=None, longitude=None):
         self.threat_level  = threat_level
         self.class_name    = class_name
         self.camera        = camera
@@ -302,6 +306,8 @@ class AlertContext:
         self.snapshot_path = snapshot_path
         self.timestamp     = timestamp
         self.location      = location or ""
+        self.latitude      = latitude
+        self.longitude     = longitude
 
 
 # ─────────────────────────────────────────────────────────────
@@ -313,17 +319,37 @@ def _email_html(ctx: AlertContext) -> str:
     has_snapshot = ctx.snapshot_path and os.path.isfile(ctx.snapshot_path)
     snapshot_html = '<img src="cid:snapshot" style="max-width:100%;border-radius:8px;margin-top:16px;" alt="Snapshot"/>' if has_snapshot else ""
 
+    # Build Google Maps link if GPS coordinates are available
+    has_gps = ctx.latitude is not None and ctx.longitude is not None
+    maps_url = f"https://www.google.com/maps?q={ctx.latitude},{ctx.longitude}" if has_gps else ""
+
     # Build location row outside f-string to avoid nesting issues
-    if ctx.location:
+    if ctx.location or has_gps:
+        # Location text
+        loc_text = ctx.location if ctx.location else f"{ctx.latitude:.6f}, {ctx.longitude:.6f}"
+
+        # Google Maps button (only if GPS coordinates exist)
+        maps_button = ""
+        if has_gps:
+            maps_button = f"""
+                    <div style="margin-top:8px;">
+                      <a href="{maps_url}" target="_blank" style="display:inline-block;background:{level_color};color:#ffffff;text-decoration:none;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;letter-spacing:0.5px;">
+                        &#x1F4CD; VIEW ON GOOGLE MAPS
+                      </a>
+                      <div style="color:#64748b;font-size:10px;margin-top:4px;font-family:monospace;">GPS: {ctx.latitude:.6f}, {ctx.longitude:.6f}</div>
+                    </div>"""
+
         location_row = f"""
             <tr>
               <td colspan="2" style="padding:10px 0 4px 0;">
-                <div style="background:#1e293b;border:1px solid #334155;border-left:3px solid {level_color};border-radius:6px;padding:10px 14px;display:flex;align-items:center;gap:8px;">
-                  <span style="font-size:16px;">📍</span>
-                  <div>
-                    <div style="color:#94a3b8;font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-bottom:2px;">Camera Location</div>
-                    <div style="color:#f1f5f9;font-size:15px;font-weight:bold;">{ctx.location}</div>
-                  </div>
+                <div style="background:#1e293b;border:1px solid #334155;border-left:3px solid {level_color};border-radius:6px;padding:10px 14px;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="font-size:16px;">&#x1F4CD;</span>
+                    <div>
+                      <div style="color:#94a3b8;font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-bottom:2px;">Camera Location</div>
+                      <div style="color:#f1f5f9;font-size:15px;font-weight:bold;">{loc_text}</div>
+                    </div>
+                  </div>{maps_button}
                 </div>
               </td>
             </tr>"""
@@ -338,7 +364,7 @@ def _email_html(ctx: AlertContext) -> str:
     <tr><td align="center">
       <table width="600" cellpadding="0" cellspacing="0" style="background:#1a1d27;border-radius:12px;overflow:hidden;border:1px solid #2d3148;">
         <tr><td style="background:{level_color};padding:20px 32px;">
-          <h1 style="margin:0;color:#fff;font-size:22px;letter-spacing:2px;">🚨 KAVACH SECURITY ALERT</h1>
+          <h1 style="margin:0;color:#fff;font-size:22px;letter-spacing:2px;">&#x1F6A8; KAVACH SECURITY ALERT</h1>
           <p style="margin:6px 0 0;color:rgba(255,255,255,0.85);font-size:13px;">{ctx.threat_level} THREAT DETECTED</p>
         </td></tr>
         <tr><td style="padding:28px 32px;">
@@ -376,3 +402,4 @@ def _email_html(ctx: AlertContext) -> str:
   </table>
 </body>
 </html>"""
+

@@ -59,7 +59,8 @@ class CameraService:
     # ------------------------------------------------------------------
 
     def add_camera(self, name: str, source: str, cam_type: str = "Webcam",
-                   fps: int = 30, resolution: str = "Unknown", location: str = "") -> dict:
+                   fps: int = 30, resolution: str = "Unknown", location: str = "",
+                   latitude: float | None = None, longitude: float | None = None) -> dict:
         """Insert camera into DB and start its stream."""
         camera_id = self.db.add_camera(
             name=name,
@@ -68,6 +69,8 @@ class CameraService:
             fps=fps,
             resolution=resolution,
             location=location,
+            latitude=latitude,
+            longitude=longitude,
         )
         # Start stream only if a source is provided
         if source.strip():

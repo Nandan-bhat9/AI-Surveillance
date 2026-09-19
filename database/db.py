@@ -101,7 +101,9 @@ class DatabaseManager:
                     fps INTEGER DEFAULT 30,
                     last_seen TEXT,
                     resolution TEXT DEFAULT 'Unknown',
-                    location TEXT DEFAULT ''
+                    location TEXT DEFAULT '',
+                    latitude REAL DEFAULT NULL,
+                    longitude REAL DEFAULT NULL
                 )
                 """
             )
@@ -149,6 +151,9 @@ class DatabaseManager:
             ("detections", "snap_resolution","TEXT DEFAULT ''"),
             # Camera location — added later
             ("cameras",    "location",       "TEXT DEFAULT ''"),
+            # Camera GPS coordinates — added for Google Maps integration
+            ("cameras",    "latitude",       "REAL DEFAULT NULL"),
+            ("cameras",    "longitude",      "REAL DEFAULT NULL"),
         ]
         with self._lock:
             cur = self._cursor()
@@ -194,16 +199,16 @@ class DatabaseManager:
     # CAMERA CRUD
     # =========================================================================
 
-    def add_camera(self, name, source, cam_type="Webcam", fps=30, resolution="Unknown", location=""):
+    def add_camera(self, name, source, cam_type="Webcam", fps=30, resolution="Unknown", location="", latitude=None, longitude=None):
         """Insert a new camera and return its id."""
         with self._lock:
             cur = self._cursor()
             cur.execute(
                 """
-                INSERT INTO cameras (name, source, type, status, enabled, fps, last_seen, resolution, location)
-                VALUES (?, ?, ?, 'Offline', 1, ?, NULL, ?, ?)
+                INSERT INTO cameras (name, source, type, status, enabled, fps, last_seen, resolution, location, latitude, longitude)
+                VALUES (?, ?, ?, 'Offline', 1, ?, NULL, ?, ?, ?, ?)
                 """,
-                (name, source, cam_type, fps, resolution, location),
+                (name, source, cam_type, fps, resolution, location, latitude, longitude),
             )
             self.connection.commit()
             return cur.lastrowid
@@ -226,7 +231,7 @@ class DatabaseManager:
 
     def update_camera(self, camera_id, **fields):
         """Update allowed fields on a camera record."""
-        allowed = {"name", "source", "type", "fps", "resolution", "enabled", "location"}
+        allowed = {"name", "source", "type", "fps", "resolution", "enabled", "location", "latitude", "longitude"}
         updates = {k: v for k, v in fields.items() if k in allowed}
         if not updates:
             return False
