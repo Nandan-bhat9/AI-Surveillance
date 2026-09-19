@@ -476,9 +476,9 @@ graph TD
 1. **Confidence Pre-Filtering:** Detections below the global `CONFIDENCE_THRESHOLD` are discarded immediately.
 2. **Temporal Deduplication Gate:** In surveillance video at 30 FPS, an armed individual visible for 5 seconds generates 150 frames. Writing 150 identical snapshots and database rows would exhaust storage and flood system logs. `EventManager` enforces a 1-second timestamp resolution deduplication gate (`%Y%m%d_%H%M%S`).
 3. **Snapshot Generation:** A high-resolution JPEG capture of the exact triggering frame is saved via [`SnapshotManager`](file:///c:/AI-Surveillance/storage/snapshot_manager.py).
-4. **Metadata & Location Resolution:** `EventManager` queries the database to resolve the physical location assigned to the triggering camera (e.g. `"Building B - Main Entrance"`).
+4. **Metadata & Location Resolution:** `EventManager` queries the database to resolve the physical location and GPS coordinates (latitude/longitude) assigned to the triggering camera (e.g. `"Building B - Main Entrance"` at `12.8714, 74.8431`).
 5. **Database Persistence:** Inserts an event record into the SQLite `detections` table with threat level, coordinates, confidence, and snapshot path.
-6. **Asynchronous Alert Hand-off:** Hands the event context to [`AlertService`](file:///c:/AI-Surveillance/backend/services/alert_service.py) inside an exception-shielded block, ensuring alert delivery issues never impact video capture or inference.
+6. **Asynchronous Alert Hand-off:** Hands the event context (including GPS coordinates for Google Maps links) to [`AlertService`](file:///c:/AI-Surveillance/backend/services/alert_service.py) inside an exception-shielded block, ensuring alert delivery issues never impact video capture or inference.
 
 ---
 
@@ -562,7 +562,7 @@ Synchronous network operations (such as SMTP handshakes or TLS handshakes) take 
 `AlertService` delegates all dispatch execution to daemonized background threads:
 
 ```python
-def dispatch(self, threat_level, class_name, camera, confidence, snapshot_path=None, location=""):
+def dispatch(self, threat_level, class_name, camera, confidence, snapshot_path=None, location="", latitude=None, longitude=None):
     # Immediate non-blocking return
     threads = []
     if self.email_enabled:
@@ -582,6 +582,7 @@ When `ALERT_EMAIL_ENABLED=true`, `AlertService` connects via TLS to the configur
 
 * **Forensic Inline Snapshot:** The JPEG snapshot is attached using MIME `Content-ID: <snapshot>`. Most modern email clients (Gmail, Outlook, iOS Mail) render the image directly within the message body without requiring manual attachment downloads.
 * **Camera Location Card:** Displays an explicit, highlighted **📍 Camera Location Card** (`Building C - Server Room 2`) resolving the physical camera installation point, allowing security personnel to dispatch responders immediately.
+* **Google Maps Link:** When GPS coordinates (latitude/longitude) are set on the camera, a clickable **"📍 VIEW ON GOOGLE MAPS"** button is embedded linking to `https://www.google.com/maps?q={lat},{lng}`. When only a text location is set (no GPS coordinates), the button links to a Google Maps search for the location name. This enables security responders to navigate to the exact camera location instantly.
 * **Metadata Table:** Summarizes detected object, confidence percentage, camera identifier, and exact timestamp.
 
 ---
@@ -690,6 +691,8 @@ Maintains camera configuration and active health state:
 * `last_seen` (`TEXT`): Timestamp of the last frame successfully captured.
 * `resolution` (`TEXT DEFAULT 'Unknown'`): Negotiated stream resolution.
 * `location` (`TEXT DEFAULT ''`): Physical installation location string.
+* `latitude` (`REAL DEFAULT NULL`): GPS latitude coordinate for Google Maps integration. When set, alert emails include a clickable map link.
+* `longitude` (`REAL DEFAULT NULL`): GPS longitude coordinate for Google Maps integration.
 
 ### 3. `settings` Table Schema
 Stores system configuration key-value pairs:
@@ -784,9 +787,10 @@ The backend API is implemented as a Flask Blueprint in [`backend/routes/api.py`]
   * **Response:** `[{"id": 1, "name": "Main Entrance", "source": "0", "status": "Online", "fps": 30, "location": "Building A"}, ...]`
 * `POST /api/cameras`
   * **Description:** Registers a new camera and starts its background capture thread.
-  * **Payload:** `{"name": "South Fence", "source": "rtsp://192.168.1.120:554/live", "type": "RTSP", "location": "Perimeter South"}`
+  * **Payload:** `{"name": "South Fence", "source": "rtsp://192.168.1.120:554/live", "type": "RTSP", "location": "Perimeter South", "latitude": 12.8714, "longitude": 74.8431}`
+  * GPS coordinates (`latitude`, `longitude`) are optional. When provided, alert emails include a clickable Google Maps link.
 * `PUT /api/cameras/<id>`
-  * **Description:** Updates camera parameters (name, source, location).
+  * **Description:** Updates camera parameters (name, source, location, GPS coordinates).
 * `DELETE /api/cameras/<id>`
   * **Description:** Terminates the capture thread, closes RTSP sockets, and removes the camera record.
 * `PATCH /api/cameras/<id>/toggle`
@@ -928,7 +932,7 @@ timeline
 ### Week 9: Multi-Channel Alerting & Cooldown Dispatcher
 * **Alert Storm Mitigation:** Formulated composite rate-limiting key $(\text{camera}, \text{class}, \text{threat})$ to prevent inbox floods during continuous incidents.
 * **Asynchronous Non-Blocking Dispatch:** Separated network calls (SMTP TLS, audio playback) into daemon threads to protect frame rates.
-* **Rich Forensic Email:** Implemented HTML email delivery with embedded inline CID snapshots and highlighted 📍 Camera Location cards.
+* **Rich Forensic Email:** Implemented HTML email delivery with embedded inline CID snapshots, highlighted 📍 Camera Location cards, and clickable **🗺️ Google Maps links** (auto-generated from GPS coordinates or location name search).
 * **Acoustic Warning Engine:** Built local siren playback with Pygame and platform `winsound.Beep` fallback.
 
 ### Week 10: Stage 1 Violence Detection & Uniform Sampling Breakthrough

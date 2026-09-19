@@ -319,37 +319,46 @@ def _email_html(ctx: AlertContext) -> str:
     has_snapshot = ctx.snapshot_path and os.path.isfile(ctx.snapshot_path)
     snapshot_html = '<img src="cid:snapshot" style="max-width:100%;border-radius:8px;margin-top:16px;" alt="Snapshot"/>' if has_snapshot else ""
 
-    # Build Google Maps link if GPS coordinates are available
+    # Build Google Maps link — works with or without GPS coordinates
     has_gps = ctx.latitude is not None and ctx.longitude is not None
-    maps_url = f"https://www.google.com/maps?q={ctx.latitude},{ctx.longitude}" if has_gps else ""
+    if has_gps:
+        maps_url = f"https://www.google.com/maps?q={ctx.latitude},{ctx.longitude}"
+    elif ctx.location:
+        from urllib.parse import quote
+        maps_url = f"https://www.google.com/maps/search/{quote(ctx.location)}"
+    else:
+        maps_url = ""
 
     # Build location row outside f-string to avoid nesting issues
     if ctx.location or has_gps:
         # Location text
         loc_text = ctx.location if ctx.location else f"{ctx.latitude:.6f}, {ctx.longitude:.6f}"
 
-        # Google Maps button (only if GPS coordinates exist)
+        # Google Maps button — always shown when we have a maps_url
         maps_button = ""
-        if has_gps:
+        if maps_url:
+            gps_line = ""
+            if has_gps:
+                gps_line = f'<div style="color:#64748b;font-size:10px;margin-top:4px;font-family:monospace;">GPS: {ctx.latitude:.6f}, {ctx.longitude:.6f}</div>'
             maps_button = f"""
-                    <div style="margin-top:8px;">
-                      <a href="{maps_url}" target="_blank" style="display:inline-block;background:{level_color};color:#ffffff;text-decoration:none;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:bold;letter-spacing:0.5px;">
+                    <div style="margin-top:10px;">
+                      <a href="{maps_url}" target="_blank" style="display:inline-block;background:{level_color};color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:6px;font-size:13px;font-weight:bold;letter-spacing:0.5px;">
                         &#x1F4CD; VIEW ON GOOGLE MAPS
                       </a>
-                      <div style="color:#64748b;font-size:10px;margin-top:4px;font-family:monospace;">GPS: {ctx.latitude:.6f}, {ctx.longitude:.6f}</div>
+                      {gps_line}
                     </div>"""
 
         location_row = f"""
             <tr>
               <td colspan="2" style="padding:10px 0 4px 0;">
-                <div style="background:#1e293b;border:1px solid #334155;border-left:3px solid {level_color};border-radius:6px;padding:10px 14px;">
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <span style="font-size:16px;">&#x1F4CD;</span>
-                    <div>
+                <div style="background:#1e293b;border:1px solid #334155;border-left:3px solid {level_color};border-radius:6px;padding:12px 14px;">
+                  <table cellpadding="0" cellspacing="0" border="0"><tr>
+                    <td style="vertical-align:top;padding-right:8px;font-size:16px;">&#x1F4CD;</td>
+                    <td style="vertical-align:top;">
                       <div style="color:#94a3b8;font-size:10px;letter-spacing:1px;text-transform:uppercase;margin-bottom:2px;">Camera Location</div>
                       <div style="color:#f1f5f9;font-size:15px;font-weight:bold;">{loc_text}</div>
-                    </div>
-                  </div>{maps_button}
+                    </td>
+                  </tr></table>{maps_button}
                 </div>
               </td>
             </tr>"""

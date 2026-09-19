@@ -52,7 +52,7 @@
 * 🧠 **Keyword Heuristic Fallback:** Automatically scores newly added custom models based on class semantic naming (e.g., `knife`, `rifle`, `hazard`, `accident`).
 
 ### 4. Real-World Multi-Channel Alerting
-* 📧 **SMTP Email Dispatch:** Delivers rich HTML security alerts featuring inline high-resolution forensic snapshots and an explicit **📍 Camera Location Card**.
+* 📧 **SMTP Email Dispatch:** Delivers rich HTML security alerts featuring inline high-resolution forensic snapshots, an explicit **📍 Camera Location Card**, and a clickable **🗺️ Google Maps link** (auto-generated from GPS coordinates or location name).
 * 🔊 **Local Acoustic Siren:** Plays high-decibel alert sounds (Pygame audio) with a graceful fallback to platform audio (`winsound.Beep`).
 * ⏱️ **Cooldown State Machine:** Composite key rate-limiting `(camera_id, class_name, threat_level)` prevents alert storms during sustained incidents.
 * 🧵 **Non-Blocking Execution:** Daemonized workers handle network I/O, ensuring video streaming and model inference never drop below 30 FPS.
@@ -435,8 +435,8 @@ All backend API routes are prefixed with `/api` and run on `http://127.0.0.1:500
 | Endpoint | Method | Payload / Params | Description |
 | :--- | :--- | :--- | :--- |
 | `/api/cameras` | `GET` | None | Returns list of all registered cameras, status, FPS, resolution, and location. |
-| `/api/cameras` | `POST` | `{name, source, type, location}` | Register and immediately start a new camera stream. |
-| `/api/cameras/<id>` | `PUT` | `{name, source, type, location}` | Update camera details. |
+| `/api/cameras` | `POST` | `{name, source, type, location, latitude, longitude}` | Register and immediately start a new camera stream. GPS coords enable Google Maps link in alerts. |
+| `/api/cameras/<id>` | `PUT` | `{name, source, type, location, latitude, longitude}` | Update camera details including GPS coordinates. |
 | `/api/cameras/<id>` | `DELETE`| None | Stop capture thread, release RTSP socket, and remove camera. |
 | `/api/cameras/<id>/toggle`| `PATCH`| None | Enable or disable a camera stream. |
 | `/api/camera/<id>/restart`| `POST` | None | Force immediate capture thread restart and RTSP re-negotiation. |
