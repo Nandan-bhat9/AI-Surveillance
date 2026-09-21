@@ -104,7 +104,7 @@ def get_models():
 
     if os.path.exists(models_dir):
         for fname in os.listdir(models_dir):
-            if fname.endswith(".pt"):
+            if fname.endswith(".pt") and not fname.lower().startswith("backup_"):
                 fpath = os.path.join(models_dir, fname)
                 size_mb = round(os.path.getsize(fpath) / (1024 * 1024), 2)
                 name = os.path.splitext(fname)[0].replace("_", " ").title() + " Model"

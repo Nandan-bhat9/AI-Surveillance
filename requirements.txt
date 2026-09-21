@@ -1,93 +1,28 @@
 # ==============================================================================
-# AI SURVEILLANCE PLATFORM - DEPENDENCY & RUN GUIDE
+# KAVACH AI Surveillance Platform — Python Dependencies
 # ==============================================================================
-#
-# This file lists all core Python requirements to run the backend and AI inference,
-# and also provides a step-by-step guide to installing and running the frontend.
-#
-# ------------------------------------------------------------------------------
-# SECTION 1: PYTHON BACKEND DEPENDENCIES
-# ------------------------------------------------------------------------------
-# Install these using: pip install -r requirements.txt
-#
-# Core AI & Computer Vision
-ultralytics>=8.3.0
-opencv-python>=4.10.0
-torch>=2.5.0
-torchvision>=0.20.0
-numpy>=2.0.0
-Pillow>=11.0.0
-
-# Backend Server & API
-flask>=3.0.0
-flask-cors>=5.0.0
-
-# System monitoring (Phase 6)
-psutil>=5.9.0
-
-# ------------------------------------------------------------------------------
-# SECTION 2: FRONTEND DEPENDENCIES (Node.js & npm)
-# ------------------------------------------------------------------------------
-# The frontend is built with React, Vite, Tailwind CSS, and Lucide React.
-# These are defined in frontend/package.json.
-# Key dependencies include:
-# - react / react-dom >= 19.1.1
-# - vite >= 7.1.5
-# - tailwindcss >= 4.3.2
-# - wouter >= 3.10.0 (routing)
-# - framer-motion >= 12.42.2 (animations)
-# - axios >= 1.18.1 (API calls)
-# - lucide-react >= 1.24.0 (icons)
-
-# ------------------------------------------------------------------------------
-# SECTION 3: SYSTEM REQUIREMENTS
-# ------------------------------------------------------------------------------
-# 1. Python: Version 3.8 to 3.11 is recommended.
-# 2. Node.js: Version 18.x or 20.x (LTS) is recommended.
-# 3. Hardware (Optional): NVIDIA GPU with CUDA support for faster AI inference.
-
-# ------------------------------------------------------------------------------
-# SECTION 4: STEP-BY-STEP GETTING STARTED GUIDE
-# ------------------------------------------------------------------------------
-#
-# STEP 1: Set up the Python Backend
-#   1. Open a terminal in the project root directory.
-#   2. (Optional but recommended) Create a virtual environment:
-#      python -m venv venv
-#   3. Activate the virtual environment:
-#      - Windows (CMD): venv\Scripts\activate.bat
-#      - Windows (PowerShell): .\venv\Scripts\Activate.ps1
-#      - macOS/Linux: source venv/bin/activate
-#   4. Install the Python dependencies:
-#      pip install -r requirements.txt
-#   5. Run the flask backend app:
-#      cd backend
-#      python app.py
-#
-# STEP 2: Set up the React Frontend
-#   1. Open a separate terminal in the project root directory.
-#   2. Navigate to the frontend directory:
-#      cd frontend
-#   3. Install the npm packages:
-#      npm install
-#   4. Start the frontend development server:
-#      npm run dev
-#   5. Open http://localhost:5173/ in your browser.
-#
-# ------------------------------------------------------------------------------
-# SECTION 5: OPTIONAL — Alert Service Dependencies
-# ------------------------------------------------------------------------------
-# The Alert Service (backend/services/alert_service.py) sends real-world
-# notifications on CRITICAL/HIGH threat detections. All channels are optional
-# and disabled by default. Install only what you need, then configure your
-# credentials in a .env file (see .env.example for the full template).
-#
-#   pip install twilio            # Enable SMS + Voice Call alerts
-#   pip install python-dotenv     # Load credentials from .env file (recommended)
-#   pip install pygame            # Enable local audio alarm sound
-#
-# twilio>=9.0.0
-# python-dotenv>=1.0.0
-# pygame>=2.6.0
-
+# Install:  pip install -r requirements.txt
 # ==============================================================================
+
+# ── Core AI & Computer Vision ─────────────────────────────────────────────────
+ultralytics>=8.3.0          # YOLO object detection framework
+opencv-python>=4.10.0       # Video capture, frame processing, rendering
+torch>=2.5.0                # PyTorch deep learning engine
+torchvision>=0.20.0         # Pretrained model zoo (X3D-M, transforms)
+numpy>=2.0.0                # Numerical array operations
+Pillow>=11.0.0              # Image I/O and manipulation
+
+# ── Backend Server & API ──────────────────────────────────────────────────────
+flask>=3.0.0                # REST API framework
+flask-cors>=5.0.0           # Cross-origin requests (React ↔ Flask)
+
+# ── System Monitoring ─────────────────────────────────────────────────────────
+psutil>=5.9.0               # CPU, RAM, disk telemetry
+
+# ── Environment & Configuration ───────────────────────────────────────────────
+python-dotenv>=1.0.0        # Load .env credentials for alert service
+
+# ── Optional: Alert Service ───────────────────────────────────────────────────
+# Install only what you need, then configure in .env (see .env.example)
+#
+# pygame>=2.6.0             # Local acoustic alarm sound
