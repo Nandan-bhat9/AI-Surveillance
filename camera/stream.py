@@ -16,6 +16,7 @@ Features:
   - Online/offline status exposed for health checks
 """
 
+import os
 import threading
 import time
 from collections import deque
@@ -24,6 +25,8 @@ import cv2
 
 from utils.logger import logger
 
+# Force OpenCV FFmpeg backend to use TCP for RTSP (prevents packet loss & visual artifacts over Wi-Fi/LAN)
+os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
 
 # RTSP-optimised OpenCV back-end flags
 _RTSP_FLAGS = cv2.CAP_FFMPEG
