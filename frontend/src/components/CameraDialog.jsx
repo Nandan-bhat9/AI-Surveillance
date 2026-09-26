@@ -97,6 +97,32 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
     ? `https://www.google.com/maps?q=${form.latitude},${form.longitude}`
     : null;
 
+  /**
+   * Smart paste handler for the latitude field.
+   * Google Maps copies coordinates as "lat, lng" (e.g. "12.8714, 74.8431").
+   * When that pattern is detected, we auto-split into both fields.
+   */
+  const handleLatPaste = (e) => {
+    const text = (e.clipboardData || window.clipboardData).getData("text").trim();
+    // Match two numbers optionally separated by comma/space/semicolon
+    const match = text.match(
+      /^(-?\d+\.?\d*)\s*[,;\s]\s*(-?\d+\.?\d*)$/
+    );
+    if (match) {
+      e.preventDefault();
+      const lat = match[1];
+      const lng = match[2];
+      const latNum = Number(lat);
+      const lngNum = Number(lng);
+      // Basic sanity check to ensure lat/lng are in valid range
+      if (latNum >= -90 && latNum <= 90 && lngNum >= -180 && lngNum <= 180) {
+        setForm((f) => ({ ...f, latitude: lat, longitude: lng }));
+        return;
+      }
+    }
+    // Fall through — let normal paste happen
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -226,6 +252,7 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
                         placeholder="Latitude (e.g. 12.8714)"
                         value={form.latitude}
                         onChange={(e) => set("latitude", e.target.value)}
+                        onPaste={handleLatPaste}
                         className="w-full bg-background border border-border rounded-lg px-3 py-2.5 text-sm font-mono focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/40 transition-all"
                       />
                     </div>
@@ -271,8 +298,9 @@ export default function CameraDialog({ open, camera = null, onSave, onClose }) {
                   </div>
 
                   <p className="text-[10px] font-mono text-muted-foreground/60 leading-relaxed">
-                    Tip: Open Google Maps → right-click any location → copy the coordinates and paste above.
-                    These coordinates will be included as a map link in alert emails.
+                    💡 <strong className="text-muted-foreground/80">Quick paste:</strong> In Google Maps, right-click any location and click the coordinates shown at the top — then paste directly into the Latitude field and both values fill automatically.
+                    Alternatively, open Google Maps → right-click → copy coordinates → paste.
+                    These will be included as a map link in alert emails.
                   </p>
                 </div>
               </Field>

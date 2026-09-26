@@ -26,6 +26,7 @@ if ROOT_DIR not in sys.path:
 
 from utils.logger import logger
 from camera.stream import CameraStream
+import config
 
 
 def _detect_source_fps(source) -> float:
@@ -214,6 +215,9 @@ class CameraRegistry:
                 camera_id=camera_id,
                 source=source,
                 detection_pipeline=pipeline,
+                target_fps=getattr(config, "STREAM_TARGET_FPS", 15.0),
+                scale=getattr(config, "STREAM_SCALE", 1.0),
+                jpeg_quality=getattr(config, "STREAM_JPEG_QUALITY", 70),
             )
             self._streams[camera_id] = stream
 

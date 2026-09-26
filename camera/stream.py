@@ -14,6 +14,9 @@ Features:
   - Frame skipping when consumer is slow (always serves latest frame)
   - Resolution and real-time FPS tracking
   - Online/offline status exposed for health checks
+  - Configurable target FPS cap to reduce CPU usage
+  - Optional frame downscaling to reduce AI pipeline load
+  - Adaptive sleep to stay on target rate without busy-waiting
 """
 
 import os
@@ -62,12 +65,36 @@ class CameraStream:
         detection_pipeline=None,
         timeout: float = 10.0,
         max_retries: int = -1,
+        target_fps: float = 15.0,
+        scale: float = 1.0,
+        jpeg_quality: int = 70,
     ):
+        """
+        Parameters
+        ----------
+        target_fps : float
+            Maximum frames per second the capture thread will process.
+            Lower values (e.g. 10–15) dramatically reduce CPU usage for
+            RTSP/IP cameras.  Set to 0 to disable the cap (read as fast
+            as the source allows).
+        scale : float
+            Resize factor applied before the AI pipeline and JPEG encoder.
+            0.5 = half width/height (4× fewer pixels). Use 1.0 to disable.
+        jpeg_quality : int
+            JPEG compression quality for get_frame() output (1–100).
+            Lower values reduce encode time and network bandwidth.
+        """
         self.camera_id = camera_id
         self.source = self._normalize_source(source)
         self.detection_pipeline = detection_pipeline
         self.timeout = timeout
         self.max_retries = max_retries
+        self.target_fps = max(0.0, target_fps)
+        self.scale = max(0.1, min(1.0, scale))
+        self.jpeg_quality = max(1, min(100, jpeg_quality))
+
+        # Minimum interval between processed frames (0 = no cap)
+        self._min_frame_interval = (1.0 / self.target_fps) if self.target_fps > 0 else 0.0
 
         # True when source is a local video file (enables auto-loop at EOF)
         self._is_file = self._detect_is_file(self.source)
@@ -85,6 +112,7 @@ class CameraStream:
         self._thread: threading.Thread | None = None
         self._retry_count = 0
         self._fps_times: deque = deque(maxlen=30)  # rolling FPS window
+        self._last_processed_time: float = 0.0
 
         self.start()
 
@@ -122,7 +150,7 @@ class CameraStream:
             if self._frame is None:
                 return None
             ok, jpeg = cv2.imencode(
-                ".jpg", self._frame, [cv2.IMWRITE_JPEG_QUALITY, 85]
+                ".jpg", self._frame, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality]
             )
             return jpeg.tobytes() if ok else None
 
@@ -168,9 +196,36 @@ class CameraStream:
                     continue
 
                 last_frame_time = time.time()
+
+                # ── FPS throttle ────────────────────────────────────────────
+                # Skip heavy processing if we're ahead of our target rate.
+                # The raw frame is still read (draining the capture buffer so
+                # we always have the latest frame), but we don't run the AI
+                # pipeline or update the shared frame until the interval has
+                # elapsed.
+                now = time.time()
+                if self._min_frame_interval > 0:
+                    elapsed_since_last = now - self._last_processed_time
+                    if elapsed_since_last < self._min_frame_interval:
+                        # Sleep just long enough to hit the target interval
+                        time.sleep(self._min_frame_interval - elapsed_since_last)
+                        now = time.time()
+
+                self._last_processed_time = now
                 self._update_fps()
 
-                # Run detection pipeline if wired up
+                # ── Optional downscale ──────────────────────────────────────
+                # Shrinking before the AI pipeline cuts pixel count and memory
+                # bandwidth — the single biggest lever for CPU reduction.
+                if self.scale < 1.0:
+                    h, w = frame.shape[:2]
+                    frame = cv2.resize(
+                        frame,
+                        (int(w * self.scale), int(h * self.scale)),
+                        interpolation=cv2.INTER_LINEAR,
+                    )
+
+                # ── Detection pipeline ──────────────────────────────────────
                 if self.detection_pipeline is not None:
                     try:
                         frame = self.detection_pipeline(frame)

@@ -7,7 +7,7 @@ import {
 import ThreatBadge from "../components/ThreatBadge";
 import { getFilteredSnapshots, deleteSnapshot, bulkDeleteSnapshots, getStorage } from "../api/api";
 
-const SNAP_BASE = "http://127.0.0.1:5000/api/snapshots";
+const SNAP_BASE = "http://127.0.0.1:5000/api/snapshot-image";
 
 function snapUrl(imagePath) {
   if (!imagePath) return null;
@@ -427,15 +427,22 @@ export default function Snapshots() {
                     {/* Click to open lightbox */}
                     <div className="absolute inset-0" onClick={() => setSelected(snap)} />
 
-                    {imgUrl && (
+                    {imgUrl ? (
                       <img
                         src={imgUrl}
                         alt={`Detection: ${snap.threat}`}
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        onError={(e) => { e.currentTarget.style.display = "none"; }}
+                        onError={(e) => {
+                          // Replace broken img with placeholder div
+                          const parent = e.currentTarget.parentElement;
+                          e.currentTarget.remove();
+                          const ph = document.createElement("div");
+                          ph.className = "absolute inset-0 flex flex-col items-center justify-center gap-1 bg-muted/30";
+                          ph.innerHTML = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='currentColor' stroke-width='1.5' viewBox='0 0 24 24' class='opacity-30'><rect width='18' height='18' x='3' y='3' rx='2'/><circle cx='8.5' cy='8.5' r='1.5'/><path d='m21 15-5-5L5 21'/></svg><span style='font-size:9px;opacity:0.4;font-family:monospace'>unavailable</span>`;
+                          parent?.appendChild(ph);
+                        }}
                       />
-                    )}
-                    {!imgUrl && (
+                    ) : (
                       <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
                         <Image className="w-8 h-8 opacity-20" />
                       </div>

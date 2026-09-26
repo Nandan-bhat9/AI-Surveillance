@@ -314,7 +314,7 @@ function normalizeSnapshot(snap) {
     fileSizeBytes: snap.file_size ?? 0,
     resolution: snap.snap_resolution ?? "",
     imageUrl: snap.image_path
-      ? `http://127.0.0.1:5000/api/snapshots/${encodeURIComponent(
+      ? `http://127.0.0.1:5000/api/snapshot-image/${encodeURIComponent(
           snap.image_path.split(/[\\\/]/).pop()
         )}`
       : null,

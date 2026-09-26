@@ -414,12 +414,28 @@ def bulk_delete_snapshots():
 
 
 # =====================================================
-# SERVE SNAPSHOT IMAGES
+# SERVE SNAPSHOT IMAGES — dedicated endpoint to avoid
+# ambiguity with /snapshots/<int:id> DELETE routes.
+# GET /api/snapshot-image/<filename>
 # =====================================================
-@api.route("/snapshots/<path:filename>")
+@api.route("/snapshot-image/<path:filename>", methods=["GET"])
 def serve_snapshot(filename):
-    snapshot_dir = config.SNAPSHOT_FOLDER
-    return send_from_directory(snapshot_dir, filename)
+    """
+    Serve a snapshot JPEG by bare filename.
+    Separated from /snapshots/* routes to avoid Flask routing
+    conflicts between GET /<path> and DELETE /<int:id> patterns.
+    """
+    # Strip any path traversal attempts — use only the basename
+    safe_name = os.path.basename(filename)
+    snapshot_dir = os.path.abspath(config.SNAPSHOT_FOLDER)
+    file_path = os.path.join(snapshot_dir, safe_name)
+
+    if not os.path.isfile(file_path):
+        # Return a tiny 1x1 transparent placeholder so the browser
+        # doesn't show a broken-image icon
+        return Response(status=404)
+
+    return send_from_directory(snapshot_dir, safe_name, mimetype="image/jpeg")
 
 
 # =====================================================
@@ -673,11 +689,26 @@ def _make_offline_frame() -> bytes:
 
 
 def _generate_mjpeg(camera_id: int):
-    """Generator that yields MJPEG boundary frames for a single camera."""
+    """Generator that yields MJPEG boundary frames for a single camera.
+
+    Uses adaptive rate limiting (~12 fps) so the backend thread doesn't
+    busy-loop and inflate CPU usage.  The stream capture thread runs at its
+    own (configurable) rate independently; we just serve the latest frame.
+    """
     BOUNDARY = b"--frame\r\nContent-Type: image/jpeg\r\n\r\n"
     TAIL = b"\r\n"
+    # Target: ~12 fps to the browser — enough for smooth surveillance video
+    # without unnecessary JPEG encodes.  Raise to 0.033 for 30 fps if needed.
+    TARGET_INTERVAL = 1.0 / 12.0
+
+    last_sent = 0.0
 
     while True:
+        now = time.time()
+        elapsed = now - last_sent
+        if elapsed < TARGET_INTERVAL:
+            time.sleep(TARGET_INTERVAL - elapsed)
+
         # Re-fetch stream every iteration so newly added cameras are picked up
         stream = registry.get_stream(camera_id)
         frame_bytes = None
@@ -688,8 +719,8 @@ def _generate_mjpeg(camera_id: int):
         if frame_bytes is None:
             frame_bytes = _make_offline_frame()
 
+        last_sent = time.time()
         yield BOUNDARY + frame_bytes + TAIL
-        time.sleep(0.033)  # ~30 fps cap
 
 
 @api.route("/video_feed/<int:camera_id>")

@@ -18,7 +18,7 @@ import {
   getCameras,
 } from "../api/api";
 
-const SNAP_BASE = "http://127.0.0.1:5000/api/snapshots";
+const SNAP_BASE = "http://127.0.0.1:5000/api/snapshot-image";
 
 const STATUS_INFO = {
   new:          { dot: "bg-red-500 animate-pulse shadow-[0_0_6px_rgba(255,59,48,0.8)]", label: "New" },
