@@ -1,15 +1,17 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { motion } from "framer-motion";
 import { useLocation } from "wouter";
-import { Camera, RefreshCw, AlertCircle, LayoutDashboard, Zap, Image, ShieldAlert } from "lucide-react";
+import {
+  Camera, RefreshCw, AlertCircle, Zap, Image, ShieldAlert,
+  Maximize2,
+} from "lucide-react";
 
 import CameraCard from "../components/CameraCard";
 import ThreatBadge from "../components/ThreatBadge";
 import SystemStatusPanel from "../components/SystemStatusPanel";
 import AIPerformancePanel from "../components/AIPerformancePanel";
-import ActivityFeed from "../components/ActivityFeed";
 
-import { getEvents, getFilteredEvents, getLatestThreat, getCameras, getStorage } from "../api/api";
+import { getFilteredEvents, getLatestThreat, getCameras, getStorage } from "../api/api";
 
 const CIRCUMFERENCE = 2 * Math.PI * 52;
 const POLL_INTERVAL_MS = 2000;
@@ -47,6 +49,13 @@ function ClickableStatCard({ value, label, sublabel, onClick, accentClass = "tex
   );
 }
 
+// Grid layout options
+const GRID_OPTIONS = [
+  { label: "2×2", cols: "grid-cols-2" },
+  { label: "3×2", cols: "grid-cols-3" },
+  { label: "4×3", cols: "grid-cols-4" },
+];
+
 export default function Dashboard() {
   const [cameras,      setCameras]      = useState([]);
   const [events,       setEvents]       = useState([]);
@@ -56,6 +65,7 @@ export default function Dashboard() {
   const [error,        setError]        = useState(null);
   const [retryCount,   setRetryCount]   = useState(0);
   const [lastUpdated,  setLastUpdated]  = useState(null);
+  const [gridOption,   setGridOption]   = useState(1); // index into GRID_OPTIONS
   const [, navigate] = useLocation();
 
   const derivedThreatLevel = useMemo(() => {
@@ -69,8 +79,8 @@ export default function Dashboard() {
     return diff <= 10 ? (latestThreat.level ?? "safe") : "safe";
   }, [latestThreat]);
 
-  const score  = useMemo(() => SEVERITY_SCORE[derivedThreatLevel] ?? 0, [derivedThreatLevel]);
-  const offset = useMemo(() => CIRCUMFERENCE - (score / 100) * CIRCUMFERENCE, [score]);
+  const score    = useMemo(() => SEVERITY_SCORE[derivedThreatLevel] ?? 0, [derivedThreatLevel]);
+  const offset   = useMemo(() => CIRCUMFERENCE - (score / 100) * CIRCUMFERENCE, [score]);
   const ringColor = useMemo(
     () => SEVERITY_RING_COLOR[derivedThreatLevel] ?? SEVERITY_RING_COLOR.safe,
     [derivedThreatLevel]
@@ -121,6 +131,8 @@ export default function Dashboard() {
     ? lastUpdated.toLocaleTimeString("en-US", { hour12: false })
     : null;
 
+  const maxCams = gridOption === 0 ? 4 : gridOption === 1 ? 6 : 12;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
@@ -151,7 +163,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* ── LEFT COLUMN — Camera grid + Timeline ── */}
+      {/* ── LEFT COLUMN — Camera grid ── */}
       <div className="flex-[7] flex flex-col gap-5 min-w-0">
         {/* Stat cards row */}
         <div className="grid grid-cols-4 gap-3 shrink-0">
@@ -197,25 +209,45 @@ export default function Dashboard() {
               <span className="text-[10px] font-mono text-muted-foreground/60">· {lastUpdatedStr}</span>
             )}
           </div>
-          <div className="flex gap-4 text-xs font-mono">
-            <span className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full bg-green-500" />
-              Online ({onlineCount})
-            </span>
-            <span className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full bg-yellow-400" />
-              Warning ({warningCount})
-            </span>
-            <span className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full bg-red-500" />
-              Offline ({offlineCount})
-            </span>
+          <div className="flex items-center gap-4">
+            {/* Status legend */}
+            <div className="flex gap-4 text-xs font-mono">
+              <span className="flex items-center gap-1.5">
+                <div className="w-2 h-2 rounded-full bg-green-500" />
+                Online ({onlineCount})
+              </span>
+              <span className="flex items-center gap-1.5">
+                <div className="w-2 h-2 rounded-full bg-yellow-400" />
+                Warning ({warningCount})
+              </span>
+              <span className="flex items-center gap-1.5">
+                <div className="w-2 h-2 rounded-full bg-red-500" />
+                Offline ({offlineCount})
+              </span>
+            </div>
+            {/* Grid layout switcher */}
+            <div className="flex items-center gap-1 bg-muted/30 rounded-lg p-1 border border-border">
+              <Maximize2 className="w-3.5 h-3.5 text-muted-foreground mr-1" />
+              {GRID_OPTIONS.map((opt, i) => (
+                <button
+                  key={opt.label}
+                  onClick={() => setGridOption(i)}
+                  className={`px-2 py-1 rounded text-[10px] font-mono uppercase tracking-wider transition-all cursor-pointer ${
+                    gridOption === i
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Camera grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 flex-1">
-          {cameras.slice(0, 6).map((cam) => (
+        {/* Camera grid — takes all available height */}
+        <div className={`grid ${GRID_OPTIONS[gridOption].cols} gap-4 flex-1 overflow-y-auto`}>
+          {cameras.slice(0, maxCams).map((cam) => (
             <CameraCard key={cam.id} camera={cam} />
           ))}
           {cameras.length === 0 && !loading && (
@@ -223,62 +255,6 @@ export default function Dashboard() {
               No cameras available
             </div>
           )}
-        </div>
-
-        {/* Timeline */}
-        <div className="bg-card border border-border rounded-xl p-4 shrink-0" style={{ height: '7rem' }}>
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[11px] font-mono uppercase text-muted-foreground tracking-widest">
-              Event Timeline (Today)
-            </h3>
-            <span className="text-[10px] font-mono text-primary">{events.length} events</span>
-          </div>
-          <div className="relative" style={{ height: '3.5rem' }}>
-            {/* Baseline */}
-            <div className="absolute left-0 right-0 h-[1px] bg-border" style={{ top: '40%' }} />
-            {/* Hour ticks */}
-            {[0, 4, 8, 12, 16, 20, 24].map((h) => (
-              <div
-                key={h}
-                className="absolute flex flex-col items-center"
-                style={{ left: `${(h / 24) * 100}%`, transform: "translateX(-50%)", top: '40%' }}
-              >
-                <div className="w-[1px] h-2 bg-muted-foreground/40" />
-                <span className="text-[9px] font-mono text-muted-foreground mt-0.5">
-                  {String(h === 24 ? 0 : h).padStart(2, "0")}
-                </span>
-              </div>
-            ))}
-            {/* Event markers */}
-            {events.map((evt) => {
-              const parts = (evt.time || "").split(":").map(Number);
-              const h = isNaN(parts[0]) ? 0 : parts[0];
-              const m = isNaN(parts[1]) ? 0 : parts[1];
-              const pos = Math.min(((h + m / 60) / 24) * 100, 99.5);
-              const color =
-                evt.severity === "critical"
-                  ? "bg-red-500 shadow-[0_0_6px_rgba(255,59,48,0.9)]"
-                  : evt.severity === "high"
-                  ? "bg-orange-400"
-                  : evt.severity === "medium"
-                  ? "bg-yellow-400"
-                  : "bg-green-500";
-              return (
-                <div
-                  key={evt.id}
-                  title={`${evt.time} — ${evt.threat} [${evt.camera}]`}
-                  className={`absolute rounded-full cursor-pointer hover:scale-150 transition-transform ${color}`}
-                  style={{
-                    left: `${pos}%`,
-                    top: 'calc(40% - 6px)',
-                    width: '7px',
-                    height: '14px',
-                    transform: 'translateX(-50%)',
-                  }}
-                />
-              );
-            })}
-          </div>
         </div>
       </div>
 
@@ -329,9 +305,24 @@ export default function Dashboard() {
         {/* AI Performance Panel */}
         <AIPerformancePanel />
 
-        {/* Activity Feed */}
-        <div className="flex-1 min-h-[200px]">
-          <ActivityFeed maxItems={10} />
+        {/* Live event count summary — replaces ActivityFeed */}
+        <div className="bg-card border border-border rounded-xl p-4 shrink-0">
+          <h3 className="text-[11px] font-mono tracking-widest text-muted-foreground uppercase mb-3">
+            Today's Summary
+          </h3>
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { label: "Critical", count: events.filter(e => e.severity === "critical").length, color: "text-red-400 bg-red-500/10 border-red-500/20" },
+              { label: "High",     count: events.filter(e => e.severity === "high").length,     color: "text-orange-400 bg-orange-500/10 border-orange-500/20" },
+              { label: "Medium",   count: events.filter(e => e.severity === "medium").length,   color: "text-yellow-400 bg-yellow-500/10 border-yellow-500/20" },
+              { label: "Low",      count: events.filter(e => e.severity === "low").length,      color: "text-green-400 bg-green-500/10 border-green-500/20" },
+            ].map(({ label, count, color }) => (
+              <div key={label} className={`rounded-lg border p-2.5 flex flex-col gap-0.5 ${color}`}>
+                <span className="text-lg font-bold font-mono">{count}</span>
+                <span className="text-[10px] font-mono uppercase tracking-wider opacity-80">{label}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </motion.div>

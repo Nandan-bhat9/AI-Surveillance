@@ -5,6 +5,7 @@ import { Route, Switch, Router as WouterRouter, Redirect } from 'wouter';
 import Sidebar from './components/Sidebar';
 import Navbar  from './components/Navbar';
 import { ToastProvider } from './components/ToastProvider';
+import { ThemeProvider } from './context/ThemeContext';
 
 import Dashboard from './pages/Dashboard';
 import Cameras   from './pages/Cameras';
@@ -75,10 +76,12 @@ function Router() {
 
 export default function App() {
   return (
-    <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-      <ToastProvider>
-        <Router />
-      </ToastProvider>
-    </WouterRouter>
+    <ThemeProvider>
+      <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
+        <ToastProvider>
+          <Router />
+        </ToastProvider>
+      </WouterRouter>
+    </ThemeProvider>
   );
 }
