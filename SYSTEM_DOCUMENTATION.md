@@ -18,11 +18,13 @@
    - [3.4 The 2.0-Second Uniform Temporal Sampling Discovery & RCA](#34-the-20-second-uniform-temporal-sampling-discovery--rca)
    - [3.5 Motion-Guided Spike Triggering Algorithm](#35-motion-guided-spike-triggering-algorithm)
    - [3.6 Multi-Camera VRAM Arbitration & Thread Safety](#36-multi-camera-vram-arbitration--thread-safety)
-   - [3.7 Dynamic Model Discovery & Orchestration](#37-dynamic-model-discovery--orchestration)
+   - [3.7 Dynamic Model Discovery & Model Backup Isolation](#37-dynamic-model-discovery--model-backup-isolation)
+   - [3.8 Temporal Confirmation Filter (False Positive Flicker Suppression)](#38-temporal-confirmation-filter-false-positive-flicker-suppression)
 4. [Deep Dive: Video Ingestion & Multi-Camera Streaming Subsystem](#4-deep-dive-video-ingestion--multi-camera-streaming-subsystem)
    - [4.1 Threaded Ingestion & Ring Buffering (`camera/stream.py`)](#41-threaded-ingestion--ring-buffering-camerastreampy)
    - [4.2 Singleton Camera Registry & Stream Lifecycle (`camera/camera_manager.py`)](#42-singleton-camera-registry--stream-lifecycle-cameracamera_managerpy)
-   - [4.3 High-Efficiency MJPEG Video Streaming Engine](#43-high-efficiency-mjpeg-video-streaming-engine)
+   - [4.3 High-Efficiency MJPEG Video Streaming Engine & Adaptive Rate Limiter](#43-high-efficiency-mjpeg-video-streaming-engine--adaptive-rate-limiter)
+   - [4.4 RTSP Ingestion Performance Controls & CCTV Simulator Setup](#44-rtsp-ingestion-performance-controls--cctv-simulator-setup)
 5. [Deep Dive: Threat Assessment & Scoring Engine (`threat_engine/engine.py`)](#5-deep-dive-threat-assessment--scoring-engine-threat_engineenginepy)
 6. [Deep Dive: Event Management, Deduplication & Forensic Storage](#6-deep-dive-event-management-deduplication--forensic-storage)
    - [6.1 Event Processing & Deduplication State Machine (`event_manager/event_manager.py`)](#61-event-processing--deduplication-state-machine-event_managerevent_managerpy)
@@ -64,7 +66,7 @@ graph LR
 
 1. **Zero-Stall Video Ingestion:** Capture loops run on dedicated, non-blocking background threads. Video frames are decoupled from downstream neural inference; slow inferences or transient network lag never block incoming RTSP sockets or cause frame queue buffer overflows.
 2. **Unified VRAM Footprint Scaling:** Regardless of whether 1 or 16 camera streams are active, heavy deep neural models (such as 3D-CNNs) are loaded into GPU VRAM **exactly once** using thread-safe Singletons and concurrency locks (`_GPU_LOCK`), preventing out-of-memory crashes on consumer/edge GPUs (e.g. 6GB VRAM).
-3. **Asymmetric Decision Gating:** Different physical phenomena require different detection thresholds. Diffuse, low-contrast smoke demands high sensitivity ($\theta=0.45$) to prevent fatal missed events, whereas bright open flames require higher thresholds ($\theta=0.50$) to filter warm reflections.
+3. **Calibrated Multi-Layer Decision Gating:** Different physical phenomena and threats require dedicated confidence and spatial criteria. Open flames utilize a sensitive gate ($\theta=0.40$) so faint early fires are never missed, while diffuse smoke uses a higher gate ($\theta=0.60$) combined with bounding-box size sanity filtering ($\ge 800\text{ px}^2, \le 50\%$ frame area) to reject steam, dust, and environmental haze. Weapons similarly deploy dual high-confidence thresholds (Handgun: $0.80$, Heavy-weapon: $0.75$) alongside area bounds ($\ge 1500\text{ px}^2, \le 40\%$ frame area) to eliminate cell phone and wallet false positives. Downstream, a temporal confirmation sliding window requires 3 detections within 2.0s before alert dispatch.
 4. **Fail-Safe, Non-Blocking Alert Dispatch:** Real-world notifications (SMTP network handshakes, local audio synthesis) are strictly delegated to daemonized background worker threads. External network dropouts never freeze camera rendering, video recording, or local database writes.
 5. **Zero-Downtime Runtime Mutation:** Operational thresholds, compute devices (`cpu` vs `cuda`), and logging modes can be altered dynamically through the web console and persisted in SQLite, propagating in-memory to running models without restarting Python processes.
 
@@ -166,46 +168,64 @@ graph TD
 * **Model Checkpoint:** `models/weapon.pt` (PyTorch state dictionary, ~6.2 MB)
 * **Underlying Architecture:** Ultralytics YOLOv8 Nano architecture optimized for low-latency inference on edge tensor cores.
 * **Target Classes:** `Handgun` (ID: 0), `heavy-weapon` (ID: 1).
+* **Multi-Layer False-Positive Elimination:**
+  1. **Per-Class Confidence Thresholds:** High-confidence gates (`_HANDGUN_CONF = 0.80`, `_HEAVY_WEAPON_CONF = 0.75`) prevent rectangular handheld consumer items (smartphones, wallets, vape pens, spectacles cases) from triggering false alarms.
+  2. **Bounding-Box Sanity Checks:** Discards noise dust candidates with box area smaller than `_MIN_BOX_AREA = 1500 px²` (~40×40 px) and ghost bounding boxes covering more than `_MAX_BOX_RATIO = 0.40` (40% of the entire frame).
 * **Inference Pipeline:**
   1. Frames are resized to standard $640 \times 640$ pixels preserving aspect ratio via letterboxing.
   2. Tensor is transferred to the configured hardware device (`cuda` or `cpu`).
-  3. Non-Maximum Suppression (NMS) removes redundant overlapping candidate bounding boxes (IoU threshold: $0.45$).
-  4. Bounding boxes are filtered against `config.CONFIDENCE_THRESHOLD` (default: $0.60$).
-  5. Coordinates are scaled back to native video resolution $[x_1, y_1, x_2, y_2]$ and returned as [`Detection`](file:///c:/AI-Surveillance/detection/detection.py) objects.
+  3. YOLO candidate generation is run with a floor threshold of `_HEAVY_WEAPON_CONF` ($0.75$).
+  4. Class-specific threshold gating is applied (`Handgun` requires $\ge 0.80$, `heavy-weapon` requires $\ge 0.75$).
+  5. Bounding box area and frame ratio bounds are verified before instantiating [`Detection`](file:///c:/AI-Surveillance/detection/detection.py) objects.
+
+```python
+# detection/weapon_detector.py
+_HANDGUN_CONF      = 0.80   # Aggressive FP filtering against phones and wallets
+_HEAVY_WEAPON_CONF = 0.75   # High-confidence threshold for rifles/shotguns
+_MIN_BOX_AREA      = 1500   # px² — roughly 40×40; anything smaller is noise
+_MAX_BOX_RATIO     = 0.40   # Reject detections covering >40% of frame area
+```
 
 #### The Subh775 False Positive Regression & Model Rollback Case Study
 During development, an experimental firearm checkpoint (`Subh775`) was evaluated, claiming 89% mAP50. However, when deployed to live surveillance feeds, the model exhibited severe **false positive regressions**:
 * **Distractor Confusion:** Everyday handheld rectangular objects—smartphones, black leather wallets, TV remotes, and spectacles cases—were classified as `"Gun"` with 65%–75% confidence.
 * **Root Cause Analysis:** The experimental dataset was overfitted to studio-lit close-ups of firearms against neutral backgrounds, lacking training representations of handheld consumer objects in typical indoor postures.
-* **Resolution:** The team safely rolled back to the battle-tested `models/weapon.pt` (supporting distinct `Handgun` and `heavy-weapon` classes) and calibrated confidence gates to eliminate spurious alert triggering.
+* **Resolution:** The team safely rolled back to the battle-tested `models/weapon.pt` (supporting distinct `Handgun` and `heavy-weapon` classes), implemented dedicated high-confidence per-class gates (`0.80` / `0.75`), and introduced spatial bounding-box size sanity filtering to eliminate spurious alert triggering.
 
 ---
 
 ### 3.2 2D Spatial Object Detection (Fire & Smoke with Asymmetric Gating)
 
 * **Source File:** [`detection/fire_detector.py`](file:///c:/AI-Surveillance/detection/fire_detector.py)
-* **Model Checkpoint:** `models/fire.pt` (Fine-tuned on D-Fire industrial surveillance dataset)
-* **Target Classes:** `fire` (ID: 0), `smoke` (ID: 1).
+* **Model Checkpoint:** `models/fire.pt` (Upgraded to YOLOv8s fine-tuned on D-Fire industrial surveillance dataset with `train_fire_v2.py`, ~22.5 MB)
+* **Target Classes:** `smoke` (ID: 0), `fire` (ID: 1) with explicit mapping `_DFIRE_CLASS_NAMES = {0: "smoke", 1: "fire"}`.
 
 #### The Asymmetric Confidence Gating Architecture
 In physical surveillance, fire and smoke present opposing visual and temporal characteristics:
 
-$$\text{Decision Gate} = \begin{cases} \text{Valid Detection}, & \text{if } \text{class} = \text{'fire'} \land \text{conf} \ge 0.50 \\ \text{Valid Detection}, & \text{if } \text{class} = \text{'smoke'} \land \text{conf} \ge 0.45 \\ \text{Discard Candidate}, & \text{otherwise} \end{cases}$$
+$$\text{Decision Gate} = \begin{cases} \text{Valid Detection}, & \text{if } \text{class} = \text{'fire'} \land \text{conf} \ge 0.40 \land \text{BoxArea} \in [800, 0.50 \cdot A_{\text{frame}}] \\ \text{Valid Detection}, & \text{if } \text{class} = \text{'smoke'} \land \text{conf} \ge 0.60 \land \text{BoxArea} \in [800, 0.50 \cdot A_{\text{frame}}] \\ \text{Discard Candidate}, & \text{otherwise} \end{cases}$$
 
 ```python
 # detection/fire_detector.py
-_SMOKE_CONF = 0.45   # Diffuse, semi-transparent plume: high sensitivity
-_FIRE_CONF  = 0.50   # Bright visual contrast: calibrated against reflections
+_SMOKE_CONF    = 0.60   # Raised — reduces steam/fog/haze false positives
+_FIRE_CONF     = 0.40   # Lowered — model often scores real fire low; prevents missed fires
+_MIN_BOX_AREA  = 800    # px² — ~28×28; fire/smoke can appear small in wide FOV
+_MAX_BOX_RATIO = 0.50   # Reject detections covering >50% of frame area
+
+_DFIRE_CLASS_NAMES = {0: "smoke", 1: "fire"}
 
 def detect(self, frame):
-    # Predict with floor confidence to collect all candidates
+    min_conf = min(_SMOKE_CONF, _FIRE_CONF)
     results = self.model.predict(
         source=frame,
-        conf=_SMOKE_CONF,
+        conf=min_conf,
         device=config.DEVICE,
         verbose=False,
     )
+    frame_h, frame_w = frame.shape[:2]
+    frame_area = frame_h * frame_w
     detections = []
+
     for result in results:
         for box in result.boxes:
             class_id = int(box.cls[0])
@@ -218,12 +238,19 @@ def detect(self, frame):
                 continue
 
             x1, y1, x2, y2 = map(int, box.xyxy[0])
+            box_area = (x2 - x1) * (y2 - y1)
+
+            # Box-size sanity check
+            if box_area < _MIN_BOX_AREA or (box_area / frame_area) > _MAX_BOX_RATIO:
+                continue
+
             detections.append(Detection(class_id, class_name, confidence, x1, y1, x2, y2))
     return detections
 ```
 
-* **Smoke Sensitivity ($\theta=0.45$):** Smoke plumes expand gradually, lack distinct edges, and often exhibit low contrast against indoor walls. Missing early smoke is dangerous because smoke precedes open flame by minutes. Lowering the gate to $0.45$ captures early volumetric expansion without generating excessive noise.
-* **Fire Selectivity ($\theta=0.50$):** Open flames have bright color emission spectra but can be simulated by incandescent lightbulbs, halogen lamps, or sunset glare. A slightly higher gate ensures that minor optical reflections are suppressed.
+* **Smoke Discrimination ($\theta=0.60$):** White clouds of steam, bathroom condensation, morning fog, and ambient dust plumes often trigger low-confidence smoke predictions (typically in the 0.45–0.55 range). Raising the threshold to $0.60$ filters out ambient aerosols while preserving detection of dense, expanding combustion plumes.
+* **Fire Sensitivity ($\theta=0.40$):** Incipient flames and distant fire sources can yield conservative prediction confidence scores from deep convolutional backbones. Setting the fire gate to $0.40$ ensures that true fires are promptly flagged.
+* **Spatial Box Filters:** Minimum box area ($800\text{ px}^2$) rejects pixel noise artifacts, and maximum ratio ($50\%$) rejects full-frame optical flares.
 
 ---
 
@@ -349,12 +376,34 @@ graph TD
 
 ---
 
-### 3.7 Dynamic Model Discovery & Orchestration
+### 3.7 Dynamic Model Discovery & Model Backup Isolation
 
 The [`DetectionManager`](file:///c:/AI-Surveillance/detection/detection_manager.py) class acts as the central inference orchestrator:
 * **Automatic Discovery:** On startup, `DetectionManager._auto_discover_models()` scans `models/*.pt`. Any newly placed YOLO model is automatically initialized and loaded onto `config.DEVICE`.
+* **Backup Checkpoint Isolation:** Checkpoints with filename prefix `backup_` or containing `"backup"` (e.g. `models/backups/`) are intentionally excluded from automatic discovery, preventing duplicate or rollback weights from running concurrently.
 * **Dynamic Pipeline Insertion:** Models can be registered at runtime via `add_model_by_path(path)`.
 * **Telemetry Reporting:** Exposes loaded models, class dictionaries, and GPU allocations to the REST API via `GET /api/models`.
+
+---
+
+### 3.8 Temporal Confirmation Filter (False Positive Flicker Suppression)
+
+Single-frame optical artifacts or specular reflections can intermittently spike above neural detection thresholds for 1–2 frames ($33\text{–}66\text{ ms}$). To guarantee that transient flickers never escalate into operator alarms, `DetectionManager` integrates an in-memory **`_TemporalConfirmationFilter`**:
+
+```mermaid
+graph LR
+    DET[Raw YOLO Detections] --> BYPASS{Class == 'violence'?}
+    BYPASS -->|Yes| OUT[Pass Immediately to EventManager]
+    BYPASS -->|No| FILTER[TemporalConfirmationFilter]
+    FILTER --> HIST[Sliding Window History: 2.0s]
+    HIST --> COUNT{Detection Count >= 3?}
+    COUNT -->|Yes| OUT
+    COUNT -->|No| DROP[Drop Transient Candidate]
+```
+
+* **Persistence Requirement:** A candidate class must be detected in at least $N_{\text{hits}} = 3$ distinct frames within a sliding time window of $\Delta t = 2.0\text{ seconds}$.
+* **Temporal Rolling Window:** Old detection timestamps are pruned on each frame evaluation ($t < t_{\text{current}} - 2.0$).
+* **Exempted Classes:** The `violence` action recognition class bypasses this filter (`_BYPASS_CLASSES = {"violence"}`) because [`ViolenceDetector`](file:///c:/AI-Surveillance/detection/violence_detector.py) already maintains an independent 2-second uniform temporal sampling buffer and internal cooldown.
 
 ---
 
@@ -397,27 +446,54 @@ The [`CameraRegistry`](file:///c:/AI-Surveillance/camera/camera_manager.py) clas
 
 ---
 
-### 4.3 High-Efficiency MJPEG Video Streaming Engine
+### 4.3 High-Efficiency MJPEG Video Streaming Engine & Adaptive Rate Limiter
 
 Web browsers cannot natively render raw RTSP H.264 streams without proprietary browser extensions or complex WebRTC/transcoding infrastructure. KAVACH implements a clean, standards-compliant **HTTP Multipart MJPEG Streamer**:
 
 * **Endpoint:** `GET /api/video_feed/<camera_id>`
 * **MIME Content-Type:** `multipart/x-mixed-replace; boundary=frame`
-* **Mechanism:**
+* **Adaptive Rate Limiting (~12 FPS):** Rather than running an unconstrained busy-loop or a rigid 30 FPS sleep that inflates CPU usage, `_generate_mjpeg` utilizes an adaptive rate governor with a target interval of $\Delta t = \frac{1}{12.0}\text{s} \approx 83.3\text{ ms}$:
   ```python
-  def generate_mjpeg_frames(self):
-      while self._running:
-          frame = self.get_latest_frame()
-          if frame is None:
-              time.sleep(0.01)
-              continue
-          ret, jpeg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
-          if not ret:
-              continue
-          yield (b'--frame\r\n'
-                 b'Content-Type: image/jpeg\r\n\r\n' + jpeg.tobytes() + b'\r\n')
+  TARGET_INTERVAL = 1.0 / 12.0  # ~12 FPS browser delivery
+  last_sent = 0.0
+
+  while True:
+      now = time.time()
+      elapsed = now - last_sent
+      if elapsed < TARGET_INTERVAL:
+          time.sleep(TARGET_INTERVAL - elapsed)
+
+      stream = registry.get_stream(camera_id)
+      frame_bytes = stream.get_frame() if stream and stream.is_running else None
+      if frame_bytes is None:
+          frame_bytes = _make_offline_frame()
+
+      last_sent = time.time()
+      yield BOUNDARY + frame_bytes + TAIL
   ```
 * Browsers render this directly within standard `<img>` tags (`<img src="/api/video_feed/1" />`) with minimal latency (~50ms) and zero client-side library dependencies.
+
+---
+
+### 4.4 RTSP Ingestion Performance Controls & CCTV Simulator Setup
+
+To support multi-camera RTSP deployments on standard hardware without CPU saturation, KAVACH introduces three ingestion controls in `config.py` and `camera/stream.py`:
+
+| Parameter | Default | Engineering Purpose |
+| :--- | :--- | :--- |
+| `STREAM_TARGET_FPS` | `15.0` | Caps the frame processing rate in `CameraStream`. Frames are drained continuously from OpenCV to prevent RTSP buffer bloat, but AI inference and double-buffer updates are throttled to 15 FPS, cutting inference CPU/GPU load by 50% on 30 FPS feeds. |
+| `STREAM_SCALE` | `1.0` | Pre-inference downscale factor (e.g., `0.75` or `0.50`). Scaling 1080p frames to 720p reduces memory bandwidth and pixel tensor conversion overhead significantly. |
+| `STREAM_JPEG_QUALITY` | `70` | JPEG compression quality for `get_frame()`. Quality 70 provides crisp surveillance detail at ~60% the byte size of quality 100, saving network bandwidth. |
+
+#### Multi-Feed RTSP CCTV Simulator (`add_simulator_cameras.py`)
+To validate multi-camera topology without requiring physical IP cameras, KAVACH includes [`add_simulator_cameras.py`](file:///c:/AI-Surveillance/add_simulator_cameras.py). This utility connects to an RTSP streaming server (such as MediaMTX or Docker RTSP simulator) and provisions 5 distinct feeds:
+* Camera 1: Main Entrance & Lobby (`rtsp://<HOST>:8554/camera1`)
+* Camera 2: Perimeter Parking Area (`rtsp://<HOST>:8554/camera2`)
+* Camera 3: East Wing Corridor (`rtsp://<HOST>:8554/camera3`)
+* Camera 4: Central Assembly Hall (`rtsp://<HOST>:8554/camera4`)
+* Camera 5: North Security Gate (`rtsp://<HOST>:8554/camera5`)
+
+Run via: `python add_simulator_cameras.py <SIMULATOR_HOST_IP>`.
 
 ---
 
@@ -823,11 +899,15 @@ The backend API is implemented as a Flask Blueprint in [`backend/routes/api.py`]
 
 #### Snapshots & Gallery Endpoints
 * `GET /api/snapshots`
-  * **Description:** Returns metadata for all saved threat snapshots.
-* `GET /api/snapshots/<path:filename>`
-  * **Description:** Serves the raw JPEG image directly from disk.
+  * **Query Parameters:** `camera, threat, page, per_page, date_from, date_to`
+  * **Description:** Returns paginated metadata for saved threat snapshots.
+* `GET /api/snapshot-image/<path:filename>`
+  * **Description:** Serves raw JPEG forensic image directly from disk. Separated from `/snapshots/*` to avoid Flask routing conflicts between `GET /<path:filename>` and `DELETE /<int:id>`.
 * `DELETE /api/snapshots/<id>`
   * **Description:** Deletes the database record and removes the image file from disk.
+* `DELETE /api/snapshots/bulk-delete`
+  * **Payload:** `{"ids": [12, 14, 15]}`
+  * **Description:** Bulk deletes snapshot records and disk image files.
 
 #### Settings & Notifications Endpoints
 * `GET /api/settings`
@@ -867,6 +947,8 @@ graph TD
 * **Event Table ([`EventTable.jsx`](file:///c:/AI-Surveillance/frontend/src/components/EventTable.jsx)):** Interactive event management table supporting multi-field filtering, severity badge styling, inline investigation note editing, and one-click incident status transitions (`New` $\to$ `Acknowledged` $\to$ `Closed`).
 * **Snapshot Lightbox ([`Snapshots.jsx`](file:///c:/AI-Surveillance/frontend/src/pages/Snapshots.jsx)):** High-resolution forensic image viewer with interactive zoom, pan, EXIF metadata inspection, and one-click forensic image export.
 * **Notification Center ([`NotificationCenter.jsx`](file:///c:/AI-Surveillance/frontend/src/components/NotificationCenter.jsx)):** Dropdown notification tray providing alerts for unacknowledged critical threats and stream disconnects.
+* **Adaptive Theme System ([`ThemeContext.jsx`](file:///c:/AI-Surveillance/frontend/src/context/ThemeContext.jsx)):** Application-wide theme manager offering Dark and Light themes. Applies `.dark` or `.light` class directly to `document.documentElement` to eliminate render flicker, persisting preference in `localStorage` under `app-theme` with a Quick Toggle button in Settings.
+* **Smart Coordinate Ingestion ([`CameraDialog.jsx`](file:///c:/AI-Surveillance/frontend/src/components/CameraDialog.jsx)):** Clipboard listener on the Latitude input detects composite `"lat, lng"` strings copied from Google Maps, auto-splitting and populating both Latitude and Longitude fields with range validation.
 
 ---
 
@@ -897,10 +979,10 @@ Get-Content -Path C:\AI-Surveillance\logs\surveillance.log -Wait -Tail 50
 
 | Scene Profile | Recommended Weapon $\theta$ | Recommended Fire $\theta$ | Recommended Smoke $\theta$ | Recommended Violence $\theta$ |
 | :--- | :--- | :--- | :--- | :--- |
-| **Standard Indoor Office** | `0.60` | `0.50` | `0.45` | `0.70` |
-| **Outdoor Perimeter (Night)**| `0.65` | `0.55` | `0.50` | `0.75` |
-| **Crowded Public Space** | `0.70` | `0.50` | `0.45` | `0.70` |
-| **Industrial / Factory** | `0.60` | `0.60` | `0.55` | `0.70` |
+| **Standard Indoor Office** | `0.80` (Handgun) / `0.75` | `0.40` | `0.60` | `0.70` |
+| **Outdoor Perimeter (Night)**| `0.80` (Handgun) / `0.75` | `0.45` | `0.65` | `0.75` |
+| **Crowded Public Space** | `0.85` (Handgun) / `0.80` | `0.40` | `0.65` | `0.70` |
+| **Industrial / Factory** | `0.80` (Handgun) / `0.75` | `0.45` | `0.70` | `0.70` |
 
 ---
 

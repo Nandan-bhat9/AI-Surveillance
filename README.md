@@ -37,13 +37,15 @@
 ## 🚀 Key Features & Threat Domains
 
 ### 1. Multi-Threat Neural Detection Suite
-* 🎯 **Firearms & Weapons Detection:** High-accuracy 2D spatial detection of handguns and heavy weapons (`models/weapon.pt`) with real-world false-positive mitigation.
-* 🔥 **Fire & Smoke Detection:** Fine-tuned on the industrial D-Fire surveillance dataset (`models/fire.pt`) utilizing **asymmetric confidence thresholds** (Smoke: `0.45` for high-sensitivity diffuse plume detection; Fire: `0.50` to filter glare and incandescent reflections).
-* 🥊 **Physical Violence & Brawl Detection:** Spatio-temporal action recognition using **X3D-M (3D-CNN)** with **2.0-second Uniform Temporal Sampling** and **Motion-Guided Spike Triggering** to catch rapid kinetic altercations without missing brief fight bursts.
+* 🎯 **Firearms & Weapons Detection:** High-accuracy 2D spatial detection of handguns and heavy weapons (`models/weapon.pt`) with multi-layer false-positive mitigation (Handgun: `0.80`, Heavy-weapon: `0.75`, box sanity filters: `1500 px²` min area, `0.40` max frame ratio to eliminate phone/wallet confusion).
+* 🔥 **Fire & Smoke Detection:** Fine-tuned on the industrial D-Fire surveillance dataset (`models/fire.pt`, upgraded to YOLOv8s v2) utilizing **asymmetric confidence thresholds** (Smoke: `0.60` to eliminate steam/fog/haze false positives; Fire: `0.40` to catch early lower-intensity flames) and box sanity filters (`800 px²` min area, `0.50` max frame ratio).
+* 🥊 **Physical Violence & Brawl Detection:** Spatio-temporal action recognition using **FAIR X3D-M (3D-CNN)** with **2.0-second Uniform Temporal Sampling** and **Motion-Guided Spike Triggering** to catch rapid kinetic altercations without missing brief fight bursts.
+* ⏱️ **Temporal Confirmation Filter:** Sliding-window persistence filter in `DetectionManager` requiring candidate threats to be verified across 3 hits in a 2.0-second window before escalating to `EventManager`, eliminating 1-2 frame transient flickers.
 
 ### 2. High-Performance Multi-Camera Pipeline
 * 📹 **Multi-Source Ingestion:** Connect local USB webcams (`0`, `1`), network RTSP feeds (`rtsp://user:pass@ip:port/stream`), or video files (`.mp4`, `.avi`).
 * 🔄 **Decoupled Architecture:** Thread-isolated capture rings separate frame reading from model inference, preventing RTSP buffer bloat and network lag.
+* ⚡ **RTSP & Stream CPU Optimizations:** Target FPS limiting (`STREAM_TARGET_FPS = 15.0`), frame downscaling (`STREAM_SCALE`), configurable JPEG encoding quality (`STREAM_JPEG_QUALITY = 70`), and adaptive browser MJPEG rate limiting (~12 FPS) prevent CPU saturation across multi-camera deployments.
 * 🛡️ **Auto-Reconnect & Failover:** Exponential reconnect backoff for network drops with persistent camera health state tracking (`Online`, `Warning`, `Offline`).
 * ⚡ **Shared Model Singleton & `_GPU_LOCK`:** VRAM arbitration guarantees that all cameras share a single model instance in memory, allowing multi-camera execution on 6GB VRAM GPUs without out-of-memory errors.
 
@@ -59,6 +61,8 @@
 
 ### 5. Tactical Web Operations Console (React 19 + Tailwind CSS)
 * 🎛️ **Live Surveillance Grid:** Responsive camera cards with full-screen focus switcher, signal strength indicators, and real-time bounding box overlays.
+* 🌓 **Adaptive Theming Engine:** First-class Dark Mode and high-contrast Light Mode support via `ThemeContext` with instant settings toggle and localStorage persistence.
+* 📍 **Smart Coordinate Ingestion:** Camera configuration modal supports smart clipboard pasting from Google Maps (auto-detects and splits `"lat, lng"` into coordinate fields).
 * 📈 **Hardware Telemetry HUD:** Real-time telemetry monitoring CPU, RAM, Disk, and GPU VRAM/compute utilization via NVML/`nvidia-smi`.
 * 📋 **Event Lifecycle Management:** Filter, inspect, add forensic operator notes, acknowledge, or close threat events.
 * 🖼️ **Forensic Snapshots Lightbox:** High-resolution capture gallery with interactive zoom, inspection, and one-click download.
@@ -139,9 +143,10 @@ graph TD
 
 ```text
 c:/AI-Surveillance/
+├── add_simulator_cameras.py       # Helper script to auto-register 5 RTSP CCTV simulator streams
 ├── backend/                       # Flask Web Server & API Layer
 │   ├── routes/
-│   │   ├── api.py                 # REST endpoints (/status, /cameras, /events, /snapshots, /settings, /video-feed)
+│   │   ├── api.py                 # REST endpoints (/status, /cameras, /events, /snapshot-image, /settings, /video_feed)
 │   │   └── pages.py               # Auxiliary Flask routes
 │   ├── services/
 │   │   ├── alert_service.py       # Asynchronous multi-channel alert dispatcher (Email, Audio)
@@ -155,7 +160,7 @@ c:/AI-Surveillance/
 │
 ├── camera/                        # Multi-Camera Streaming Subsystem
 │   ├── camera_manager.py          # Singleton CameraRegistry, stream lifecycles, pipeline factory
-│   └── stream.py                  # Threaded CameraStream capture loop, reconnect logic, MJPEG generator
+│   └── stream.py                  # Threaded CameraStream capture loop, reconnect logic, FPS capping, downscaling
 │
 ├── database/                      # Relational Storage Subsystem
 │   └── db.py                      # DatabaseManager: schemas (detections, cameras, settings, notifications)
@@ -163,32 +168,36 @@ c:/AI-Surveillance/
 ├── detection/                     # AI Vision & Model Inference
 │   ├── base_detector.py           # Base YOLO wrapper for inference, confidence gating, and timing
 │   ├── detection.py               # Detection dataclass container (coordinates, confidence, labels)
-│   ├── detection_manager.py       # Multi-model orchestrator & models/ auto-discovery
-│   ├── fire_detector.py           # Asymmetric threshold detector (Smoke: 0.45, Fire: 0.50)
+│   ├── detection_manager.py       # Multi-model orchestrator, models/ auto-discovery & temporal confirmation
+│   ├── fire_detector.py           # Calibrated detector (Smoke: 0.60, Fire: 0.40, box sanity filter)
 │   ├── violence_detector.py       # Stage 2 X3D-M 3D-CNN temporal violence detector & GPU lock
-│   └── weapon_detector.py         # Specialized weapon detection wrapper (Handgun, Heavy Weapon)
+│   └── weapon_detector.py         # Specialized weapon detection wrapper (Handgun: 0.80, Heavy-weapon: 0.75)
 │
 ├── event_manager/                 # Threat Event Coordination
 │   └── event_manager.py           # Event deduplication, snapshot triggers, DB logging, alert dispatch
 │
 ├── fire_detection/                # Fire Research & Model Training
-│   └── train_fire.py              # YOLO fine-tuning pipeline on D-Fire surveillance dataset
+│   ├── test_fire_model.py         # Multi-metric benchmark script on sample test datasets
+│   ├── train_fire.py              # Initial YOLO fine-tuning pipeline on D-Fire surveillance dataset
+│   └── train_fire_v2.py           # YOLOv8s fine-tuning pipeline for false-positive reduction
 │
 ├── frontend/                      # React 19 + Tailwind CSS Tactical Operations Console
 │   ├── src/
 │   │   ├── api/api.js             # Axios API client bindings
 │   │   ├── components/            # UI components (CameraCard, EventTable, SystemStatusPanel, Navbar, etc.)
+│   │   ├── context/               # React Context providers (ThemeContext.jsx for Light/Dark mode)
 │   │   ├── pages/                 # Full pages (Dashboard, Cameras, Events, Snapshots, Analytics, Settings)
 │   │   ├── App.jsx                # Client application router
-│   │   ├── index.css              # Global tokens and tactical theme styles
+│   │   ├── index.css              # Global tokens and tactical theme styles (dark + light palettes)
 │   │   └── main.jsx               # React DOM entry point
 │   ├── package.json               # Node dependencies & Vite build scripts
 │   └── vite.config.js             # Vite configuration
 │
 ├── models/                        # Active Neural Weights Storage
 │   ├── weapon.pt                  # YOLO weapon detection model (Handgun, Heavy Weapon)
-│   ├── fire.pt                    # YOLO fire and smoke detection model (D-Fire fine-tuned)
-│   └── backup_*.pt                # Cold-backup verification checkpoints
+│   ├── fire.pt                    # YOLO fire and smoke detection model (v2 fine-tuned, ~22.5 MB)
+│   ├── backups/                   # Archived model checkpoints & rollback backups
+│   └── test_models/               # CCTV validation and sample test images
 │
 ├── renderer/                      # Video Frame Rendering
 │   └── renderer.py                # OpenCV bounding boxes, confidence badges, tactical HUD overlays
@@ -207,7 +216,7 @@ c:/AI-Surveillance/
 ├── violence_detection/            # Violence Research, Datasets & Standalone Runners
 │   ├── models/final/              # X3D-M fine-tuned weights (final_x3d_realtime.pt)
 │   ├── live_violence_detection.py # Standalone live surveillance runner with tactical HUD
-│   ├── train_violence.py          # 2-phase progressive transfer learning for RWF-2000
+│   └── train_violence.py          # 2-phase progressive transfer learning for RWF-2000
 │   ├── threshold_sweep.py         # Precision-recall sweep tool for violence calibration
 │   ├── eval_cctv_dataset.py       # CCTV Fights 500-video benchmark runner
 │   └── violence_test.py           # Standalone prototype validator
@@ -374,19 +383,19 @@ python violence_detection\live_violence_detection.py --source "path/to/test_figh
 
 ---
 
-### Mode 5: Diagnostics & Calibration
+### Mode 5: Diagnostics & Simulator Calibration
 
-Verify individual models and cameras before full deployment:
+Verify individual models and configure multi-camera RTSP test environments:
 
 ```powershell
-# Verify model weight files and inspect output classes
-python test_model.py
-
-# Verify webcam / RTSP connection and test OpenCV capture
-python test_camera.py
+# Benchmark and validate the fine-tuned fire detection model
+python fire_detection\test_fire_model.py
 
 # Run violence detection threshold sweep (0.50 - 0.90)
 python violence_detection\threshold_sweep.py
+
+# Auto-register 5 RTSP CCTV simulator streams (e.g. MediaMTX) into SQLite
+python add_simulator_cameras.py 172.17.6.102
 ```
 
 ---
@@ -404,9 +413,14 @@ KAVACH employs a **decoupled three-layer configuration architecture**:
 | Parameter | Configuration Location | Type | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `VIDEO_SOURCE` | `config.py` / DB | int/str | `0` | Default camera input index or RTSP URL string. |
-| `CONFIDENCE_THRESHOLD` | `config.py` / Settings UI | float | `0.60` | Baseline confidence gate for weapon events. |
-| `_SMOKE_CONF` | `detection/fire_detector.py` | float | `0.45` | Lower threshold for diffuse, early smoke detection. |
-| `_FIRE_CONF` | `detection/fire_detector.py` | float | `0.50` | Calibrated threshold for open flame detection. |
+| `STREAM_TARGET_FPS` | `config.py` | float | `15.0` | Maximum capture thread processing rate (caps CPU usage on RTSP streams; 0 = uncapped). |
+| `STREAM_SCALE` | `config.py` | float | `1.0` | Pre-inference resize factor (e.g. 0.75 halves pixel count for 1080p+ feeds). |
+| `STREAM_JPEG_QUALITY` | `config.py` | int | `70` | JPEG compression quality (1–100) for MJPEG web streaming. |
+| `CONFIDENCE_THRESHOLD` | `config.py` / Settings UI | float | `0.60` | Baseline confidence gate for custom models. |
+| `_HANDGUN_CONF` | `detection/weapon_detector.py` | float | `0.80` | High-confidence gate to prevent phone/wallet misclassifications. |
+| `_HEAVY_WEAPON_CONF` | `detection/weapon_detector.py` | float | `0.75` | Calibrated threshold for heavy weapon detections. |
+| `_SMOKE_CONF` | `detection/fire_detector.py` | float | `0.60` | Raised threshold to filter steam, dust, fog, and haze false positives. |
+| `_FIRE_CONF` | `detection/fire_detector.py` | float | `0.40` | Sensitive threshold ensuring low-scoring early flame detections are not missed. |
 | `_THRESHOLD` (Violence)| `detection/violence_detector.py`| float | `0.70` | Softmax probability cutoff for confirmed brawl/violence. |
 | `ALERT_EMAIL_ENABLED` | `.env` | bool | `false` | Master toggle for outgoing SMTP alert emails. |
 | `ALERT_SOUND_ENABLED` | `.env` | bool | `true` | Master toggle for local acoustic buzzer. |
@@ -426,7 +440,7 @@ All backend API routes are prefixed with `/api` and run on `http://127.0.0.1:500
 | :--- | :--- | :--- | :--- |
 | `/api/status` | `GET` | JSON | Operational heartbeat of backend and active model. |
 | `/api/system/status` | `GET` | JSON | Comprehensive CPU %, RAM, Disk, GPU VRAM, GPU compute %, and DB size. |
-| `/api/models` | `GET` | JSON | Lists all active models, device (CUDA/CPU), file sizes, and class names. |
+| `/api/models` | `GET` | JSON | Lists all active models, device (CUDA/CPU), file sizes, and class names (excludes `backup_*.pt`). |
 | `/api/performance` | `GET` | JSON | Detection latency, FPS, dropped frames, and total frames processed. |
 | `/api/storage` | `GET` | JSON | Snapshot storage usage, total disk capacity, and snapshot counts. |
 | `/api/system/factory-reset`| `POST` | JSON | Wipes detections, snapshots, and logs while preserving camera topology. |
@@ -463,9 +477,10 @@ All backend API routes are prefixed with `/api` and run on `http://127.0.0.1:500
 ### 5. Snapshots & Notifications Endpoints
 | Endpoint | Method | Parameters | Description |
 | :--- | :--- | :--- | :--- |
-| `/api/snapshots` | `GET` | `limit, offset` | Retrieve list of captured forensic snapshots with metadata. |
-| `/api/snapshots/<filename>`| `GET` | Path string | Serves high-resolution JPEG snapshot directly from disk. |
-| `/api/snapshots/<id>` | `DELETE`| None | Delete snapshot record and associated image file. |
+| `/api/snapshots` | `GET` | `camera, threat, page, per_page, date_from, date_to` | Retrieve filtered and paginated list of captured forensic snapshots. |
+| `/api/snapshot-image/<path:filename>`| `GET` | Path string | Dedicated endpoint serving raw JPEG snapshot image directly from disk. |
+| `/api/snapshots/<id>` | `DELETE`| None | Delete snapshot record and associated image file from disk. |
+| `/api/snapshots/bulk-delete` | `DELETE`| `{ids: [...]}` | Bulk delete snapshots by ID list. |
 | `/api/notifications` | `GET` | None | Fetch unread and historical in-app notifications. |
 | `/api/notifications/read-all`| `POST` | None | Mark all notifications as read. |
 | `/api/search` | `GET` | `q=keyword` | Global search across events, cameras, and system logs. |
